@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --env production",
+    "deploy:staging": "wrangler deploy --env staging",
     "build": "tsc --noEmit",
     "hash-password": "node ./scripts/hash-password.mjs",
     "verify-password": "node ./scripts/verify-password.mjs",

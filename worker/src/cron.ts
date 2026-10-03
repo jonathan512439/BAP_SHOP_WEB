@@ -3,10 +3,9 @@ import { nowISO } from '@bap-shop/shared'
 import { rebuildCatalogSnapshots } from './lib/catalog-builder'
 import { loadSettingsByKeys, upsertSetting } from './lib/settings'
 import { createDatabaseBackup } from './lib/backups'
-import { logInfo, logWarn } from './lib/logger'
+import { logError, logInfo, logWarn } from './lib/logger'
 import { expirePendingOrdersAndReleaseProducts } from './lib/order-expiry'
 import { expireEndedPromotions } from './lib/promotion-expiry'
-import { enableForeignKeys } from './middleware'
 
 /**
  * Handler principal para Cron Triggers configurados en wrangler.
@@ -15,8 +14,6 @@ export async function handleScheduled(
   cronType: string,
   env: Env
 ): Promise<void> {
-  await enableForeignKeys(env.DB)
-
   const now = nowISO()
 
   switch (cronType) {
@@ -122,7 +119,14 @@ async function rebuildIfDirty(env: Env): Promise<void> {
  * Backup semanal hacia R2.
  */
 async function backupDatabase(env: Env): Promise<void> {
-  const result = await createDatabaseBackup(env.DB, env.R2, {
+  // Los backups contienen datos personales de clientes: nunca deben ir al bucket
+  // de imagenes (que es publico). Sin bucket privado configurado, no se hace backup.
+  if (!env.BACKUPS) {
+    logError('cron_d1_backup_skipped', { reason: 'BACKUPS binding no configurado' })
+    return
+  }
+
+  const result = await createDatabaseBackup(env.DB, env.BACKUPS, {
     environment: env.ENVIRONMENT,
   })
 

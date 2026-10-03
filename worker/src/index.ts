@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { HonoEnv } from './types/env'
-import { RATE_LIMITS, corsMiddleware, databaseMiddleware, rateLimitMiddleware, requestContextMiddleware, securityHeaders } from './middleware'
+import { RATE_LIMITS, corsMiddleware, environmentGuard, rateLimitMiddleware, requestContextMiddleware, securityHeaders } from './middleware'
 import { handleScheduled } from './cron'
 import { logError, serializeError } from './lib/logger'
 
@@ -21,7 +21,8 @@ const app = new Hono<HonoEnv>()
 
 // Middlewares globales (se ejecutan en TODAS las peticiones)
 app.use('*', requestContextMiddleware())
-app.use('*', databaseMiddleware())
+// D1 aplica las claves foraneas por defecto: no hace falta un PRAGMA por peticion.
+app.use('*', environmentGuard())
 app.use('*', corsMiddleware())
 app.use('*', securityHeaders())
 

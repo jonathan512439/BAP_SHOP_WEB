@@ -11,5 +11,7 @@ export default defineConfig({
   ],
   test: {
     include: ['src/__tests__/**/*.test.ts'],
+    // El test de catalogo con 100+ productos supera 15s cuando corre junto a toda la suite.
+    testTimeout: 30_000,
   },
 })

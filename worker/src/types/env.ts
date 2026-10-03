@@ -10,6 +10,9 @@ export interface Env {
   // R2 — Almacenamiento de imágenes y snapshots del catálogo
   R2: R2Bucket
 
+  // R2 privado — Backups de D1 (contiene datos personales; nunca exponer publicamente)
+  BACKUPS?: R2Bucket
+
   // KV — Rate limiting (best-effort, eventual consistency entre POPs)
   KV: KVNamespace
 

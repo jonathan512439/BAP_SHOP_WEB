@@ -6,6 +6,8 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	// Evita publicar un worker en *.workers.dev si alguien ejecuta `wrangler deploy` sin --env.
+	"workers_dev": false,
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -17,7 +19,11 @@
 		{
 			"binding": "R2",
 			"bucket_name": "bap-shop-images"
-		}
+		},
+				{
+					"binding": "BACKUPS",
+					"bucket_name": "bap-shop-backups"
+				}
 	],
 	"kv_namespaces": [
 		{
@@ -68,6 +74,10 @@
 				{
 					"binding": "R2",
 					"bucket_name": "bap-shop-images"
+				},
+				{
+					"binding": "BACKUPS",
+					"bucket_name": "bap-shop-backups"
 				}
 			],
 			"kv_namespaces": [
@@ -107,6 +117,10 @@
 				{
 					"binding": "R2",
 					"bucket_name": "bap-shop-images-staging"
+				},
+				{
+					"binding": "BACKUPS",
+					"bucket_name": "bap-shop-backups-staging"
 				}
 			],
 			"kv_namespaces": [
