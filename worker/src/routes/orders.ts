@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { HonoEnv } from '../types/env'
-import { RATE_LIMITS, rateLimitMiddleware, sha256 } from '../middleware'
+import { RATE_LIMITS, edgeRateLimitMiddleware, rateLimitMiddleware, sha256 } from '../middleware'
 import { validateAndPriceCart, calculateTotals, buildPriceChanges } from '../lib/pricing'
 import { createOrderTransaction, ConcurrencyError } from '../lib/orders'
 import { markCatalogDirty } from '../lib/catalog-dirty'
@@ -11,6 +11,7 @@ import { rebuildCatalogSnapshots } from '../lib/catalog-builder'
 import { expectedTurnstileHostnames, verifyTurnstileDetailed } from '../lib/turnstile'
 import { loadSettingsByKeys, upsertSetting } from '../lib/settings'
 import { logError, logWarn, serializeError } from '../lib/logger'
+import { getClientIp } from '../lib/request-ip'
 import {
   addReservedItemsForIp,
   countPendingOrdersForPhone,
@@ -77,6 +78,7 @@ const createOrderSchema = z.object({
 
 ordersRouter.post(
   '/',
+  edgeRateLimitMiddleware('ORDERS_RATE_LIMITER'),
   rateLimitMiddleware(RATE_LIMITS.publicOrders),
   zValidator('json', createOrderSchema),
   async (c) => {
@@ -128,7 +130,7 @@ ordersRouter.post(
       requestId: c.get('requestId'),
       source: 'orders.create',
       environment: c.env.ENVIRONMENT,
-      remoteIp: c.req.header('CF-Connecting-IP') ?? null,
+      remoteIp: getClientIp(c),
       expectedHostnames: expectedTurnstileHostnames(c.env.STORE_DOMAIN),
     })
     if (!turnstile.success) {
@@ -173,7 +175,7 @@ ordersRouter.post(
       return c.json({ success: false, error: 'El carrito esta vacio' }, 422)
     }
 
-    const clientIp = c.req.header('CF-Connecting-IP') ?? null
+    const clientIp = getClientIp(c)
     const pendingForPhone = await countPendingOrdersForPhone(c.env.DB, customerPhone, new Date().toISOString())
     if (pendingForPhone >= MAX_PENDING_ORDERS_PER_PHONE) {
       logWarn('orders_limit_phone', { requestId: c.get('requestId'), pendingForPhone })
@@ -348,7 +350,7 @@ function normalizeIdempotencyKey(value: string | null | undefined) {
 }
 
 function buildIdempotencyStorageKey(c: Context<HonoEnv>, idempotencyKey: string) {
-  const ip = c.req.header('CF-Connecting-IP') ?? c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ?? 'unknown'
+  const ip = getClientIp(c) ?? 'unknown'
   return `idem:orders:${ip}:${idempotencyKey}`
 }
 

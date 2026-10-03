@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono'
 import type { HonoEnv } from '../types/env'
 import { logWarn } from '../lib/logger'
+import { getClientIp } from '../lib/request-ip'
 
 type RateLimitMode = 'errors-only' | 'all'
 type RateLimitIdentity = 'ip' | 'admin-or-ip'
@@ -75,18 +76,47 @@ export const RATE_LIMITS = {
   },
 } satisfies Record<string, RateLimitConfig>
 
-function getClientIp(c: Parameters<MiddlewareHandler<HonoEnv>>[0]) {
-  const forwardedFor = c.req.header('X-Forwarded-For')?.split(',')[0]?.trim()
-  return c.req.header('CF-Connecting-IP') ?? forwardedFor ?? 'unknown'
-}
-
 function getRateLimitIdentity(c: Parameters<MiddlewareHandler<HonoEnv>>[0], identity: RateLimitIdentity) {
   if (identity === 'admin-or-ip') {
     const adminId = c.get('adminId')
     if (adminId) return `admin:${adminId}`
   }
 
-  return `ip:${getClientIp(c)}`
+  return `ip:${getClientIp(c) ?? 'unknown'}`
+}
+
+/**
+ * Rate limiting con el binding nativo de Workers. A diferencia de KV, el conteo es
+ * atomico dentro de cada ubicacion de Cloudflare, asi que rafagas concurrentes
+ * no pueden saltarse el limite. Si el binding no existe (tests/local), no bloquea.
+ */
+export const edgeRateLimitMiddleware = (
+  binding: 'LOGIN_RATE_LIMITER' | 'ORDERS_RATE_LIMITER'
+): MiddlewareHandler<HonoEnv> => {
+  return async (c, next) => {
+    const limiter = c.env[binding]
+    if (limiter) {
+      try {
+        const { success } = await limiter.limit({ key: `${binding}:${getClientIp(c) ?? 'unknown'}` })
+        if (!success) {
+          logWarn('edge_rate_limit_blocked', { requestId: c.get('requestId'), binding })
+          return c.json(
+            { success: false, error: 'Demasiados intentos. Espera un minuto antes de volver a intentar.' },
+            429,
+            { 'Retry-After': '60' }
+          )
+        }
+      } catch (error) {
+        logWarn('edge_rate_limit_failed', {
+          requestId: c.get('requestId'),
+          binding,
+          error: error instanceof Error ? error.message : 'unknown',
+        })
+      }
+    }
+
+    await next()
+  }
 }
 
 function shouldCountResponse(status: number, mode: RateLimitMode) {

@@ -29,21 +29,32 @@ const buildExactOrigins = (host: string): string[] => {
   return Array.from(origins)
 }
 
+// Rutas con sesion de admin: solo el panel puede leerlas con credenciales.
+const ADMIN_ONLY_PATH = /^\/(admin|auth)(\/|$)/
+
+function isAdminOnlyPath(path: string) {
+  return ADMIN_ONLY_PATH.test(path)
+}
+
 /**
  * Middleware CORS estricto.
  * En produccion permite solo los dominios exactos configurados en env.
+ * /admin y /auth solo aceptan el dominio del panel: asi un XSS en la tienda
+ * publica no puede leer /auth/me (que devuelve el token CSRF) ni operar el panel.
  * En desarrollo permite localhost.
  */
 export const corsMiddleware = (): MiddlewareHandler<HonoEnv> => {
   return async (c, next) => {
     const origin = c.req.header('Origin')?.trim() ?? ''
     const isDevelopment = c.env.ENVIRONMENT === 'development'
+    const adminOnly = isAdminOnlyPath(new URL(c.req.url).pathname)
 
-    const publicHosts = [c.env.STORE_DOMAIN, c.env.ADMIN_DOMAIN]
+    const publicHosts = adminOnly ? [c.env.ADMIN_DOMAIN] : [c.env.STORE_DOMAIN, c.env.ADMIN_DOMAIN]
     const publicOrigins = Array.from(new Set(publicHosts.flatMap((host) => buildExactOrigins(host))))
+    const devOrigins = adminOnly ? ALLOWED_ORIGINS_DEV.filter((value) => !value.endsWith(':5173')) : ALLOWED_ORIGINS_DEV
 
     const allowedOrigins = isDevelopment
-      ? [...ALLOWED_ORIGINS_DEV, ...publicOrigins]
+      ? [...devOrigins, ...publicOrigins]
       : publicOrigins
 
     const isAllowed = allowedOrigins.includes(origin)

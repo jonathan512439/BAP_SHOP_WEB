@@ -141,3 +141,4 @@ export const PRODUCT_IMAGE_VARIANT_LIMITS_BYTES: Record<ProductImageVariant, num
 // Maximo de articulos por pedido. Limita el acaparamiento de inventario (cada articulo es unico).
 export const MAX_CART_ITEMS = 5
 export const SESSION_DURATION_HOURS = 8
+export const MIN_ADMIN_PASSWORD_LENGTH = 12

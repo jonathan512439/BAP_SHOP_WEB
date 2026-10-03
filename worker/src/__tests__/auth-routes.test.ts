@@ -98,6 +98,22 @@ describe('Auth routes', () => {
     expect(await verifyPassword('ClaveActual123!', admin!.password_hash, testAdminPepper)).toBe(false)
     expect(currentSession).not.toBeNull()
     expect(oldSession).toBeNull()
+
+    // La sesion actual se rota: la cookie anterior deja de servir y se emite una nueva.
+    const previousToken = sessionToken
+    const setCookie = response.headers.get('Set-Cookie') ?? ''
+    const rotatedToken = decodeURIComponent(setCookie.match(/bap_session=([^;]+)/)?.[1] ?? '')
+    const rotatedCsrf = (payload as { data?: { csrfToken?: string } }).data?.csrfToken ?? ''
+    expect(rotatedToken).not.toBe('')
+    expect(rotatedToken).not.toBe(previousToken)
+    expect(rotatedCsrf).not.toBe(csrfToken)
+
+    const staleResponse = await authRequest('/auth/me')
+    expect(staleResponse.status).toBe(401)
+
+    sessionToken = rotatedToken
+    csrfToken = rotatedCsrf
+    expect((await authRequest('/auth/me')).status).toBe(200)
   })
 
   it('rechaza el cambio si la contraseña actual no coincide', async () => {
