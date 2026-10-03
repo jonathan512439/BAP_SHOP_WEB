@@ -35,9 +35,10 @@ const { currentPage, visibleProducts, totalPages, paginatedProducts, applyRouteF
   useFilters(categoryType, ITEMS_PER_PAGE)
 
 const availableCount = computed(
-  () => visibleProducts.value.filter((product) => product.status === PRODUCT_STATUS.ACTIVE).length
+  () => catalogStore.products.filter(
+    (product) => product.type === categoryType.value && product.status === PRODUCT_STATUS.ACTIVE
+  ).length
 )
-const listedCount = computed(() => visibleProducts.value.length)
 
 onMounted(() => {
   brandingStore.loadBranding()
@@ -51,18 +52,14 @@ onMounted(() => {
     <div class="hero">
       <div>
         <p class="eyebrow">BAP Shop | Oruro - Bolivia</p>
-        <h1 class="title">{{ categoryTitle }}</h1>
+        <div class="title-row">
+          <h1 class="title">{{ categoryTitle }}</h1>
+          <span class="available-count" :aria-label="`${availableCount} articulos disponibles`">
+            <span class="available-count-value">{{ availableCount }}</span>
+            <span class="available-count-label">disponibles</span>
+          </span>
+        </div>
         <p class="subtitle">{{ categoryDescription }}</p>
-      </div>
-      <div class="hero-meta glass-card">
-        <div class="meta-item">
-          <span class="meta-label">Disponibles ahora</span>
-          <strong class="meta-value">{{ availableCount }} articulos</strong>
-        </div>
-        <div class="meta-item">
-          <span class="meta-label">Mostrando en lista</span>
-          <strong class="meta-value">{{ listedCount }} resultados</strong>
-        </div>
       </div>
     </div>
 
@@ -130,10 +127,11 @@ onMounted(() => {
   align-items: end;
 }
 
-@media (min-width: 960px) {
-  .hero {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
-  }
+.title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.9rem 1rem;
 }
 
 .eyebrow {
@@ -150,60 +148,45 @@ onMounted(() => {
   margin-bottom: 0.75rem;
 }
 
+.available-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+  padding: 0.35rem 0.7rem 0.4rem;
+  border: 1px solid rgba(34, 211, 238, 0.24);
+  border-radius: var(--radius-full);
+  background: rgba(34, 211, 238, 0.07);
+  color: var(--text-secondary);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  white-space: nowrap;
+}
+
+.available-count-value {
+  color: var(--accent-primary);
+  font-family: var(--font-heading);
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.available-count-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .subtitle {
   color: var(--text-secondary);
   max-width: 60ch;
   font-size: 1rem;
 }
 
-.hero-meta {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.8rem;
-  align-self: stretch;
-  justify-content: stretch;
-  align-items: start;
-  min-height: 128px;
-  padding: 1.25rem 1.5rem;
-  text-align: left;
-}
-
-.meta-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-  min-width: 0;
-}
-
-.meta-label {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-  letter-spacing: 0.1em;
-}
-
-.meta-value {
-  font-size: clamp(1.2rem, 2.1vw, 1.8rem);
-  font-family: var(--font-heading);
-}
-
-.meta-caption {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-
 .product-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 1.5rem;
-}
-
-@media (max-width: 960px) {
-  .hero-meta {
-    grid-template-columns: minmax(0, 1fr);
-    text-align: center;
-    align-items: center;
-  }
 }
 
 @media (max-width: 640px) {
@@ -214,6 +197,28 @@ onMounted(() => {
   .product-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.85rem;
+  }
+
+  .title-row {
+    align-items: flex-start;
+    gap: 0.55rem 0.75rem;
+  }
+
+  .title {
+    margin-bottom: 0.35rem;
+  }
+
+  .available-count {
+    margin-bottom: 0.35rem;
+    padding: 0.3rem 0.55rem 0.35rem;
+  }
+
+  .available-count-value {
+    font-size: 1rem;
+  }
+
+  .available-count-label {
+    font-size: 0.62rem;
   }
 }
 

@@ -37,6 +37,12 @@
 	},
 	"env": {
 		"production": {
+			"routes": [
+				{
+					"pattern": "api.bab-shop.com",
+					"custom_domain": true
+				}
+			],
 			"triggers": {
 				"crons": [
 					"*/5 * * * *",
@@ -73,6 +79,12 @@
 		},
 		"staging": {
 			"name": "bap-shop-worker-staging",
+			"routes": [
+				{
+					"pattern": "api-staging.bab-shop.com",
+					"custom_domain": true
+				}
+			],
 			"triggers": {
 				"crons": []
 			},
