@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { formatPrice, PHYSICAL_CONDITION_LABELS, PRODUCT_STATUS, type CatalogProductDetail } from '@bap-shop/shared'
+import { formatPrice, MAX_CART_ITEMS, PHYSICAL_CONDITION_LABELS, PRODUCT_STATUS, type CatalogProductDetail } from '@bap-shop/shared'
 import BaseEmptyState from '../components/BaseEmptyState.vue'
 import ImageGallery from '../components/ImageGallery.vue'
 import { useCartStore } from '../stores/cart'
@@ -169,7 +169,7 @@ onMounted(async () => {
 const addToCart = () => {
   if (!product.value || inCart.value || isUnavailable.value) return
 
-  cartStore.addItem({
+  const added = cartStore.addItem({
     id: product.value.id,
     type: product.value.type,
     status: product.value.status,
@@ -187,6 +187,10 @@ const addToCart = () => {
       product.value.images.find((image) => image.is_primary)?.variants ?? product.value.images[0]?.variants ?? null,
     sort_order: 0,
   })
+
+  if (!added && cartStore.isFull) {
+    window.alert(`Puedes reservar hasta ${MAX_CART_ITEMS} articulos por pedido. Completa este pedido y luego haz otro.`)
+  }
 }
 </script>
 

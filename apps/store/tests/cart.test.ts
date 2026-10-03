@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
-import { PRODUCT_STATUS, PRODUCT_TYPE, PHYSICAL_CONDITION } from '@bap-shop/shared'
+import { MAX_CART_ITEMS, PRODUCT_STATUS, PRODUCT_TYPE, PHYSICAL_CONDITION } from '@bap-shop/shared'
 import { useCartStore } from '../src/stores/cart'
 
 class LocalStorageMock {
@@ -121,5 +121,17 @@ describe('cart store', () => {
     await nextTick()
 
     expect(globalThis.localStorage.getItem('bap_cart')).toContain('"id":"p-1"')
+  })
+
+  it('no supera el maximo de articulos por pedido', () => {
+    const cart = useCartStore()
+
+    for (let index = 0; index < MAX_CART_ITEMS; index += 1) {
+      expect(cart.addItem(makeProduct(`p-${index}`, 1000))).toBe(true)
+    }
+
+    expect(cart.isFull).toBe(true)
+    expect(cart.addItem(makeProduct('p-extra', 1000))).toBe(false)
+    expect(cart.count).toBe(MAX_CART_ITEMS)
   })
 })

@@ -11,7 +11,21 @@ import { rebuildCatalogSnapshots } from '../lib/catalog-builder'
 import { expectedTurnstileHostnames, verifyTurnstileDetailed } from '../lib/turnstile'
 import { loadSettingsByKeys, upsertSetting } from '../lib/settings'
 import { logError, logWarn, serializeError } from '../lib/logger'
-import { buildWhatsappMessage, buildWhatsappUrl, validateName, validatePhone, MAX_CART_ITEMS } from '@bap-shop/shared'
+import {
+  addReservedItemsForIp,
+  countPendingOrdersForPhone,
+  getReservedItemsForIp,
+  MAX_PENDING_ORDERS_PER_PHONE,
+  MAX_RESERVED_ITEMS_PER_IP,
+} from '../lib/reservation-limits'
+import {
+  buildWhatsappMessage,
+  buildWhatsappUrl,
+  DEFAULT_ORDER_EXPIRY_MINUTES,
+  validateName,
+  validatePhone,
+  MAX_CART_ITEMS,
+} from '@bap-shop/shared'
 
 export const ordersRouter = new Hono<HonoEnv>()
 
@@ -55,7 +69,10 @@ const createOrderSchema = z.object({
       })
     )
     .min(1)
-    .max(MAX_CART_ITEMS),
+    .max(MAX_CART_ITEMS)
+    .refine((items) => new Set(items.map((item) => item.productId)).size === items.length, {
+      message: 'El carrito contiene articulos repetidos',
+    }),
 })
 
 ordersRouter.post(
@@ -156,11 +173,41 @@ ordersRouter.post(
       return c.json({ success: false, error: 'El carrito esta vacio' }, 422)
     }
 
+    const clientIp = c.req.header('CF-Connecting-IP') ?? null
+    const pendingForPhone = await countPendingOrdersForPhone(c.env.DB, customerPhone, new Date().toISOString())
+    if (pendingForPhone >= MAX_PENDING_ORDERS_PER_PHONE) {
+      logWarn('orders_limit_phone', { requestId: c.get('requestId'), pendingForPhone })
+      return c.json(
+        {
+          success: false,
+          code: 'pending_limit',
+          error: 'Ya tienes pedidos pendientes con este telefono. Coordina esos pedidos por WhatsApp antes de reservar mas articulos.',
+        },
+        429
+      )
+    }
+
+    if (clientIp) {
+      const reservedForIp = await getReservedItemsForIp(c.env.KV, clientIp)
+      if (reservedForIp + valid.length > MAX_RESERVED_ITEMS_PER_IP) {
+        logWarn('orders_limit_ip', { requestId: c.get('requestId'), reservedForIp, requested: valid.length })
+        return c.json(
+          {
+            success: false,
+            code: 'pending_limit',
+            error: 'Se alcanzo el limite de articulos reservados desde tu conexion. Intenta mas tarde o escribenos por WhatsApp.',
+          },
+          429
+        )
+      }
+    }
+
     const { subtotal, discount, total } = calculateTotals(valid)
     const expiryRow = await c.env.DB
       .prepare(`SELECT value FROM settings WHERE key = 'order_expiry_minutes'`)
       .first<{ value: string }>()
-    const expiryMinutes = parseInt(expiryRow?.value ?? '120', 10)
+    const parsedExpiry = Number.parseInt(expiryRow?.value ?? '', 10)
+    const expiryMinutes = Number.isFinite(parsedExpiry) && parsedExpiry > 0 ? parsedExpiry : DEFAULT_ORDER_EXPIRY_MINUTES
 
     if (idempotencyStorageKey) {
       await writeIdempotencyRecord(c, idempotencyStorageKey, {
@@ -191,6 +238,17 @@ ordersRouter.post(
         expiryMinutes,
       })
       orderCreated = true
+
+      if (clientIp) {
+        try {
+          await addReservedItemsForIp(c.env.KV, clientIp, valid.length, expiryMinutes)
+        } catch (counterError) {
+          logWarn('orders_ip_counter_failed', {
+            requestId: c.get('requestId'),
+            error: serializeError(counterError, c.env.ENVIRONMENT !== 'production'),
+          })
+        }
+      }
 
       const settings = await getWhatsappSettings(c.env.DB)
       const orderItems = valid.map((item) => ({
