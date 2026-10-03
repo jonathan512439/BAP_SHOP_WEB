@@ -8,7 +8,6 @@ import { logAction } from '../../lib/audit'
 import { markCatalogDirty } from '../../lib/catalog-dirty'
 import { refreshProductPromotionSnapshots } from '../../lib/catalog-builder'
 import { logError, serializeError } from '../../lib/logger'
-import { upsertSetting } from '../../lib/settings'
 import { nowISO } from '@bap-shop/shared'
 
 export const adminPromotionsRouter = new Hono<HonoEnv>()
@@ -96,8 +95,9 @@ async function refreshCatalogAfterPromotionMutation(
   c: Context<HonoEnv>,
   context: { event: string; productId: string }
 ) {
+  // Refresco parcial (solo este producto): no limpia catalog_dirty, porque otras mutaciones
+  // pendientes se perderian. El cron hara la reconstruccion completa si sigue marcado.
   await refreshProductPromotionSnapshots(c.env.DB, c.env.R2, c.env.R2_PUBLIC_DOMAIN, context.productId)
-  await upsertSetting(c.env.DB, 'catalog_dirty', '0')
 }
 
 async function rebuildCatalogOrFailPromotionMutation(

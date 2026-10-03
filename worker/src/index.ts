@@ -68,6 +68,14 @@ app.get('/health/deps', rateLimitMiddleware(RATE_LIMITS.health), async (c) => {
 
   const allOk = checks.d1.ok && checks.kv.ok && checks.r2.ok
 
+  // En produccion el endpoint es publico: el detalle de los errores solo va al log.
+  if (!allOk) {
+    logError('health_deps_degraded', { requestId: c.get('requestId'), checks })
+  }
+  const publicChecks = c.env.ENVIRONMENT === 'production'
+    ? { d1: { ok: checks.d1.ok }, kv: { ok: checks.kv.ok }, r2: { ok: checks.r2.ok } }
+    : checks
+
   return c.json(
     {
       success: allOk,
@@ -75,7 +83,7 @@ app.get('/health/deps', rateLimitMiddleware(RATE_LIMITS.health), async (c) => {
         status: allOk ? 'ok' : 'degraded',
         environment: c.env.ENVIRONMENT,
         timestamp: new Date().toISOString(),
-        checks,
+        checks: publicChecks,
       },
     },
     allOk ? 200 : 503

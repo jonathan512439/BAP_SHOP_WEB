@@ -14,13 +14,16 @@ export function generateId(): string {
  * Genera un código de pedido único con formato: BAP-YYYYMMDD-XXXX
  * Ejemplo: BAP-20260322-A7K3
  */
+// 32 simbolos sin caracteres ambiguos (sin I, O, 0, 1). 256 es multiplo de 32,
+// asi que `byte & 31` reparte uniformemente (sin sesgo).
+const ORDER_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
 export function generateOrderCode(): string {
   const now = new Date()
   const date = now.toISOString().slice(0, 10).replace(/-/g, '') // YYYYMMDD
   const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)))
-    .map((b) => b.toString(36).toUpperCase())
+    .map((b) => ORDER_CODE_ALPHABET[b & 31])
     .join('')
-    .slice(0, 4)
   return `BAP-${date}-${suffix}`
 }
 

@@ -3,14 +3,14 @@ import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { HonoEnv } from '../types/env'
+import { queueCatalogRefresh } from '../lib/catalog-refresh'
 import { RATE_LIMITS, edgeRateLimitMiddleware, rateLimitMiddleware, sha256 } from '../middleware'
 import { validateAndPriceCart, calculateTotals, buildPriceChanges } from '../lib/pricing'
 import { createOrderTransaction, ConcurrencyError } from '../lib/orders'
 import { markCatalogDirty } from '../lib/catalog-dirty'
-import { rebuildCatalogSnapshots } from '../lib/catalog-builder'
 import { expectedTurnstileHostnames, verifyTurnstileDetailed } from '../lib/turnstile'
-import { loadSettingsByKeys, upsertSetting } from '../lib/settings'
-import { logError, logWarn, serializeError } from '../lib/logger'
+import { loadSettingsByKeys } from '../lib/settings'
+import { logWarn, serializeError } from '../lib/logger'
 import { getClientIp } from '../lib/request-ip'
 import {
   addReservedItemsForIp,
@@ -286,7 +286,7 @@ ordersRouter.post(
       const whatsappUrl = buildWhatsappUrl(settings.whatsapp_number, message)
 
       await markCatalogDirty(c.env.DB)
-      queueCatalogRefreshAfterInventoryMutation(c, {
+      queueCatalogRefresh(c, {
         event: 'orders_reserved',
         orderId: orderResult.orderId,
       })
@@ -403,44 +403,4 @@ async function getWhatsappSettings(db: D1Database): Promise<{
     whatsapp_header: map['whatsapp_header'] ?? '',
     whatsapp_template: map['whatsapp_template'] ?? '',
   }
-}
-
-async function refreshCatalogAfterInventoryMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; orderId?: string }
-): Promise<void> {
-  try {
-    await rebuildCatalogSnapshots(c.env.DB, c.env.R2, c.env.R2_PUBLIC_DOMAIN)
-    await upsertSetting(c.env.DB, 'catalog_dirty', '0')
-  } catch (error) {
-    logError('catalog_rebuild_after_inventory_change_failed', {
-      requestId: c.get('requestId'),
-      event: context.event,
-      orderId: context.orderId ?? null,
-      error: serializeError(error, c.env.ENVIRONMENT !== 'production'),
-    })
-
-    try {
-      await markCatalogDirty(c.env.DB)
-    } catch (dirtyError) {
-      logError('catalog_dirty_mark_failed', {
-        requestId: c.get('requestId'),
-        event: context.event,
-        orderId: context.orderId ?? null,
-        error: serializeError(dirtyError, c.env.ENVIRONMENT !== 'production'),
-      })
-    }
-  }
-}
-
-function queueCatalogRefreshAfterInventoryMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; orderId?: string }
-) {
-  const task = refreshCatalogAfterInventoryMutation(c, context)
-  if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
-    c.executionCtx.waitUntil(task)
-    return
-  }
-  void task
 }

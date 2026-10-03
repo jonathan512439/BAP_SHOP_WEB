@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import worker from '../index'
 import { nowISO } from '@bap-shop/shared'
 import { generateCsrfToken, generateSessionToken } from '../lib/auth'
+import { expirePendingOrdersAndReleaseProducts, MANUAL_RESERVATION_FROM_HIDDEN } from '../lib/order-expiry'
 import { cleanupTestDb, setupTestDb } from './setup'
 
 describe('Admin products routes', () => {
@@ -237,10 +238,19 @@ describe('Admin products routes', () => {
     expect(payload.data?.status).toBe('reserved')
     expect(product).toMatchObject({
       status: 'reserved',
-      reserved_order_id: null,
+      reserved_order_id: MANUAL_RESERVATION_FROM_HIDDEN,
     })
     expect(product?.reserved_until).toBeTruthy()
     expect(new Date(product?.reserved_until || '').getTime()).toBeGreaterThan(Date.now())
+
+    // Al vencer, un producto que estaba oculto vuelve a 'hidden' (no se publica solo).
+    const past = new Date(Date.now() - 1000).toISOString()
+    await env.DB.prepare('UPDATE products SET reserved_until = ? WHERE id = ?').bind(past, ids.hiddenProduct).run()
+    await expirePendingOrdersAndReleaseProducts(env.DB, nowISO())
+    const released = await env.DB.prepare('SELECT status, reserved_order_id FROM products WHERE id = ?')
+      .bind(ids.hiddenProduct)
+      .first<{ status: string; reserved_order_id: string | null }>()
+    expect(released).toMatchObject({ status: 'hidden', reserved_order_id: null })
   })
 
   it('permite reactivar un producto vendido', async () => {

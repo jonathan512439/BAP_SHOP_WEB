@@ -1,13 +1,11 @@
 import { Hono } from 'hono'
-import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { HonoEnv } from '../../types/env'
+import { queueCatalogRefresh } from '../../lib/catalog-refresh'
 import { RATE_LIMITS, authMiddleware, csrfMiddleware, rateLimitMiddleware, validateUuidParams } from '../../middleware'
 import { logAction } from '../../lib/audit'
 import { markCatalogDirty } from '../../lib/catalog-dirty'
-import { rebuildCatalogSnapshots } from '../../lib/catalog-builder'
-import { logError, serializeError } from '../../lib/logger'
 import { nowISO, VALID_ORDER_TRANSITIONS } from '@bap-shop/shared'
 import type { OrderStatus } from '@bap-shop/shared'
 
@@ -181,7 +179,7 @@ adminOrdersRouter.patch('/:id/status', rateLimitMiddleware(RATE_LIMITS.adminMuta
   await logAction(c.env.DB, c.get('adminId'), `order.${status}`, 'order', id, { status: order.status }, { status })
 
   await markCatalogDirty(c.env.DB)
-  queueCatalogRefreshAfterInventoryMutation(c, {
+  queueCatalogRefresh(c, {
     event: status === 'confirmed' ? 'orders_confirmed' : 'orders_cancelled',
     orderId: id,
   })
@@ -220,43 +218,3 @@ adminOrdersRouter.patch('/:id/notes', rateLimitMiddleware(RATE_LIMITS.adminMutat
     },
   })
 })
-
-async function refreshCatalogAfterInventoryMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; orderId: string }
-): Promise<void> {
-  try {
-    await rebuildCatalogSnapshots(c.env.DB, c.env.R2, c.env.R2_PUBLIC_DOMAIN)
-    await c.env.DB.prepare("UPDATE settings SET value = '0' WHERE key = 'catalog_dirty'").run()
-  } catch (error) {
-    logError('catalog_rebuild_after_admin_order_update_failed', {
-      requestId: c.get('requestId'),
-      event: context.event,
-      orderId: context.orderId,
-      error: serializeError(error, c.env.ENVIRONMENT !== 'production'),
-    })
-
-    try {
-      await markCatalogDirty(c.env.DB)
-    } catch (dirtyError) {
-      logError('catalog_dirty_mark_failed', {
-        requestId: c.get('requestId'),
-        event: context.event,
-        orderId: context.orderId,
-        error: serializeError(dirtyError, c.env.ENVIRONMENT !== 'production'),
-      })
-    }
-  }
-}
-
-function queueCatalogRefreshAfterInventoryMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; orderId: string }
-) {
-  const task = refreshCatalogAfterInventoryMutation(c, context)
-  if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
-    c.executionCtx.waitUntil(task)
-    return
-  }
-  void task
-}
