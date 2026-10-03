@@ -8,7 +8,7 @@ import { validateAndPriceCart, calculateTotals, buildPriceChanges } from '../lib
 import { createOrderTransaction, ConcurrencyError } from '../lib/orders'
 import { markCatalogDirty } from '../lib/catalog-dirty'
 import { rebuildCatalogSnapshots } from '../lib/catalog-builder'
-import { verifyTurnstile } from '../lib/turnstile'
+import { expectedTurnstileHostnames, verifyTurnstileDetailed } from '../lib/turnstile'
 import { loadSettingsByKeys, upsertSetting } from '../lib/settings'
 import { logError, logWarn, serializeError } from '../lib/logger'
 import { buildWhatsappMessage, buildWhatsappUrl, validateName, validatePhone, MAX_CART_ITEMS } from '@bap-shop/shared'
@@ -107,13 +107,37 @@ ordersRouter.post(
     }
 
     const turnstileSecret = c.env.TURNSTILE_SECRET_STORE ?? c.env.TURNSTILE_SECRET
-    const turnstileOk = await verifyTurnstile(turnstileToken, turnstileSecret, {
+    const turnstile = await verifyTurnstileDetailed(turnstileToken, turnstileSecret, {
       requestId: c.get('requestId'),
       source: 'orders.create',
       environment: c.env.ENVIRONMENT,
+      remoteIp: c.req.header('CF-Connecting-IP') ?? null,
+      expectedHostnames: expectedTurnstileHostnames(c.env.STORE_DOMAIN),
     })
-    if (!turnstileOk) {
-      return c.json({ success: false, error: 'Verificacion de seguridad fallida' }, 422)
+    if (!turnstile.success) {
+      if (turnstile.reason === 'config') {
+        // Error del servidor: el cliente no puede resolverlo reintentando.
+        return c.json(
+          {
+            success: false,
+            code: 'turnstile_unavailable',
+            error: 'La verificacion de seguridad no esta disponible en este momento. Intenta mas tarde o escribenos por WhatsApp.',
+          },
+          503
+        )
+      }
+
+      return c.json(
+        {
+          success: false,
+          code: turnstile.reason === 'token' ? 'turnstile_failed' : 'turnstile_unavailable',
+          error:
+            turnstile.reason === 'token'
+              ? 'La verificacion de seguridad vencio o ya fue usada. Completala de nuevo y vuelve a enviar.'
+              : 'No pudimos confirmar la verificacion de seguridad. Intenta nuevamente en unos segundos.',
+        },
+        422
+      )
     }
 
     const { valid, invalid } = await validateAndPriceCart(c.env.DB, items)

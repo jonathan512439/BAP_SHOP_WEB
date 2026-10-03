@@ -7,7 +7,7 @@ import type { HonoEnv } from '../types/env'
 import { RATE_LIMITS, rateLimitMiddleware, authMiddleware, csrfMiddleware, parseCookie, sha256 } from '../middleware'
 import { verifyPassword, generateSessionToken, generateCsrfToken, hashPassword } from '../lib/auth'
 import { logAction } from '../lib/audit'
-import { verifyTurnstile } from '../lib/turnstile'
+import { expectedTurnstileHostnames, verifyTurnstile } from '../lib/turnstile'
 import { generateId, nowISO, addHoursISO, SESSION_DURATION_HOURS } from '@bap-shop/shared'
 
 export const authRouter = new Hono<HonoEnv>()
@@ -89,6 +89,8 @@ authRouter.post(
       requestId: c.get('requestId'),
       source: 'auth.login',
       environment: c.env.ENVIRONMENT,
+      remoteIp: c.req.header('CF-Connecting-IP') ?? null,
+      expectedHostnames: expectedTurnstileHostnames(c.env.ADMIN_DOMAIN),
     })
     if (!turnstileOk) {
       return authError(c, 422, 'Verificacion de seguridad fallida', 'turnstile_failed')
