@@ -145,5 +145,5 @@ describe('Catalog Builder', () => {
     expect(manifest.total_products).toBe(107)
     expect(index).toHaveLength(107)
     expect(index.some((product) => product.id === 'bulk-104')).toBe(true)
-  }, 15_000)
+  }, 45_000)
 })

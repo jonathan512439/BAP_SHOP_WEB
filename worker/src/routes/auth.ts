@@ -16,7 +16,7 @@ import {
 import { burnPasswordVerification, verifyPassword, generateSessionToken, generateCsrfToken, hashPassword } from '../lib/auth'
 import { logWarn } from '../lib/logger'
 import { getClientIp } from '../lib/request-ip'
-import { expectedTurnstileHostnames, verifyTurnstile } from '../lib/turnstile'
+import { expectedTurnstileHostnames, verifyTurnstileDetailed } from '../lib/turnstile'
 import { generateId, nowISO, addHoursISO, MIN_ADMIN_PASSWORD_LENGTH, SESSION_DURATION_HOURS } from '@bap-shop/shared'
 
 export const authRouter = new Hono<HonoEnv>()
@@ -133,15 +133,34 @@ authRouter.post(
     }
 
     const turnstileSecret = c.env.TURNSTILE_SECRET_ADMIN ?? c.env.TURNSTILE_SECRET
-    const turnstileOk = await verifyTurnstile(turnstileToken, turnstileSecret, {
+    const turnstile = await verifyTurnstileDetailed(turnstileToken, turnstileSecret, {
       requestId: c.get('requestId'),
       source: 'auth.login',
       environment: c.env.ENVIRONMENT,
       remoteIp: getClientIp(c),
       expectedHostnames: expectedTurnstileHostnames(c.env.ADMIN_DOMAIN),
     })
-    if (!turnstileOk) {
-      return authError(c, 422, 'Verificacion de seguridad fallida', 'turnstile_failed')
+    if (!turnstile.success) {
+      if (turnstile.reason === 'config') {
+        // El secreto TURNSTILE_SECRET_ADMIN no corresponde al widget del panel.
+        return c.json(
+          {
+            success: false,
+            code: 'turnstile_unavailable',
+            error: 'Turnstile mal configurado en el servidor: revisa el secreto TURNSTILE_SECRET_ADMIN del widget del panel.',
+          },
+          503
+        )
+      }
+
+      return authError(
+        c,
+        422,
+        turnstile.reason === 'token'
+          ? 'La verificacion de seguridad vencio o ya fue usada. Completala de nuevo.'
+          : 'No pudimos confirmar la verificacion de seguridad. Intenta nuevamente.',
+        'turnstile_failed'
+      )
     }
 
     const pepper = c.env.ADMIN_PEPPER?.trim()
