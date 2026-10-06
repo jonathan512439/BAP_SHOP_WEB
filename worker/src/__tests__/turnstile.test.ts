@@ -29,7 +29,8 @@ describe('verifyTurnstileDetailed', () => {
   })
 
   it('clasifica un secreto invalido como error de configuracion', async () => {
-    mockSiteverify({ success: false, 'error-codes': ['invalid-input-secret'] })
+    // Cloudflare devuelve HTTP 400 en este caso (comprobado contra siteverify real).
+    mockSiteverify({ success: false, 'error-codes': ['invalid-input-secret'] }, 400)
 
     const result = await verifyTurnstileDetailed('token', 'secret-malo')
 
@@ -54,7 +55,7 @@ describe('verifyTurnstileDetailed', () => {
   })
 
   it('marca como no disponible un fallo HTTP o de red', async () => {
-    mockSiteverify({}, 500)
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Bad gateway', { status: 502 }))
     expect(await verifyTurnstileDetailed('token', 'secret')).toMatchObject({ success: false, reason: 'unavailable' })
 
     vi.restoreAllMocks()

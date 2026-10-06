@@ -68,12 +68,14 @@ export async function verifyTurnstileDetailed(
       body: formData,
     })
 
-    if (!response.ok) {
+    // Cloudflare responde HTTP 400 con error-codes (por ejemplo invalid-input-secret):
+    // hay que leer el cuerpo tambien en errores para clasificar bien el motivo.
+    const payload = await response.json<SiteverifyPayload>().catch(() => null)
+    if (!payload) {
       logWarn('turnstile_http_error', { ...logContext, status: response.status })
       return { success: false, reason: 'unavailable', errorCodes: [] }
     }
 
-    const payload = await response.json<SiteverifyPayload>()
     const errorCodes = payload['error-codes'] ?? []
 
     if (payload.success !== true) {
