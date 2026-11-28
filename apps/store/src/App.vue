@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import CartDrawer from './components/CartDrawer.vue'
 import PromotionSpotlight from './components/PromotionSpotlight.vue'
@@ -31,6 +31,46 @@ watch(
 onMounted(() => {
   brandingStore.loadBranding()
 })
+
+// Menu de navegacion: se cierra al cambiar de pagina (enlaces, "atras", productos),
+// al hacer clic fuera y con Esc desde cualquier parte de la pagina.
+const navRef = ref<HTMLElement | null>(null)
+const menuToggleRef = ref<HTMLButtonElement | null>(null)
+
+const closeMenu = (restoreFocus = false) => {
+  if (!isMenuOpen.value) return
+  isMenuOpen.value = false
+  if (restoreFocus) menuToggleRef.value?.focus()
+}
+
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (navRef.value && !navRef.value.contains(event.target as Node)) closeMenu()
+}
+
+const handleDocumentKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') closeMenu(true)
+}
+
+const removeMenuListeners = () => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  document.removeEventListener('keydown', handleDocumentKeydown)
+}
+
+watch(isMenuOpen, (open) => {
+  if (open) {
+    document.addEventListener('pointerdown', handleDocumentPointerDown)
+    document.addEventListener('keydown', handleDocumentKeydown)
+  } else {
+    removeMenuListeners()
+  }
+})
+
+watch(
+  () => route.fullPath,
+  () => closeMenu()
+)
+
+onBeforeUnmount(removeMenuListeners)
 
 const brandLogoSrc = computed(() => brandingStore.branding.brand_logo_url || '')
 const storeName = computed(() => brandingStore.branding.store_name || 'BAP Shop')
@@ -139,7 +179,7 @@ watch(
       </video>
       <div v-if="bannerVideoUrl" class="header-banner-video-overlay" aria-hidden="true" />
 
-      <nav class="nav-container" aria-label="Navegacion principal">
+      <nav ref="navRef" class="nav-container" aria-label="Navegacion principal">
         <RouterLink class="logo" to="/zapatillas" @click="isMenuOpen = false">
           <img v-if="brandLogoSrc" :src="brandLogoSrc" :alt="storeName" class="logo-image" />
           <div class="logo-copy">
@@ -150,13 +190,13 @@ watch(
 
         <div class="nav-actions">
           <button
+            ref="menuToggleRef"
             type="button"
             class="menu-toggle"
             :aria-expanded="isMenuOpen"
             aria-controls="store-navigation"
             :aria-label="isMenuOpen ? 'Cerrar menu de navegacion' : 'Abrir menu de navegacion'"
             @click="isMenuOpen = !isMenuOpen"
-            @keydown.esc="isMenuOpen = false"
           >
             <span class="menu-toggle-line" />
             <span class="menu-toggle-line" />
@@ -184,7 +224,6 @@ watch(
           id="store-navigation"
           class="nav-menu"
           aria-label="Opciones de navegacion"
-          @keydown.esc="isMenuOpen = false"
         >
           <span class="nav-menu-label">Explora BAP Shop</span>
           <RouterLink
