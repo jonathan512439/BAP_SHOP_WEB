@@ -1,12 +1,12 @@
 import type { Env } from './types/env'
 import { nowISO } from '@bap-shop/shared'
 import { rebuildCatalogSnapshots } from './lib/catalog-builder'
-import { loadSettingsByKeys, upsertSetting } from './lib/settings'
+import { rebuildCatalogClearingDirtyFirst } from './lib/catalog-refresh'
+import { loadSettingsByKeys } from './lib/settings'
 import { createDatabaseBackup } from './lib/backups'
-import { logInfo, logWarn } from './lib/logger'
+import { logError, logInfo, logWarn } from './lib/logger'
 import { expirePendingOrdersAndReleaseProducts } from './lib/order-expiry'
 import { expireEndedPromotions } from './lib/promotion-expiry'
-import { enableForeignKeys } from './middleware'
 
 /**
  * Handler principal para Cron Triggers configurados en wrangler.
@@ -15,8 +15,6 @@ export async function handleScheduled(
   cronType: string,
   env: Env
 ): Promise<void> {
-  await enableForeignKeys(env.DB)
-
   const now = nowISO()
 
   switch (cronType) {
@@ -87,11 +85,8 @@ async function rebuildIfDirty(env: Env): Promise<void> {
   const settings = await loadSettingsByKeys(env.DB, ['catalog_dirty'])
   if (settings['catalog_dirty'] !== '1') return
 
-  // Rebuild completo
-  await rebuildCatalogSnapshots(env.DB, env.R2, env.R2_PUBLIC_DOMAIN)
-
-  // Limpiar flag
-  await upsertSetting(env.DB, 'catalog_dirty', '0')
+  // Rebuild completo (limpia la marca antes, para no perder mutaciones concurrentes)
+  await rebuildCatalogClearingDirtyFirst(env)
 
   // Limpiar JSONs huerfanos: obtener IDs visibles y comparar con R2
   const visibleIds = await env.DB
@@ -99,16 +94,21 @@ async function rebuildIfDirty(env: Env): Promise<void> {
     .all<{ id: string }>()
   const validIds = new Set(visibleIds.results.map((r) => r.id))
 
-  // Listar objetos en public/products/
-  const listed = await env.R2.list({ prefix: 'public/products/' })
+  // Listar solo los JSON de primer nivel (delimiter '/' excluye las carpetas de imagenes)
+  // y paginar: R2 devuelve como maximo 1000 objetos por llamada.
   const deleteKeys: string[] = []
-  for (const obj of listed.objects) {
-    // Extraer ID del key: public/products/{id}.json
-    const match = obj.key.match(/^public\/products\/(.+)\.json$/)
-    if (match && !validIds.has(match[1])) {
-      deleteKeys.push(obj.key)
+  let cursor: string | undefined
+  do {
+    const listed = await env.R2.list({ prefix: 'public/products/', delimiter: '/', cursor })
+    for (const obj of listed.objects) {
+      // Extraer ID del key: public/products/{id}.json
+      const match = obj.key.match(/^public\/products\/([^/]+)\.json$/)
+      if (match && !validIds.has(match[1])) {
+        deleteKeys.push(obj.key)
+      }
     }
-  }
+    cursor = listed.truncated ? listed.cursor : undefined
+  } while (cursor)
 
   if (deleteKeys.length > 0) {
     await Promise.all(deleteKeys.map((key) => env.R2.delete(key)))
@@ -122,7 +122,14 @@ async function rebuildIfDirty(env: Env): Promise<void> {
  * Backup semanal hacia R2.
  */
 async function backupDatabase(env: Env): Promise<void> {
-  const result = await createDatabaseBackup(env.DB, env.R2, {
+  // Los backups contienen datos personales de clientes: nunca deben ir al bucket
+  // de imagenes (que es publico). Sin bucket privado configurado, no se hace backup.
+  if (!env.BACKUPS) {
+    logError('cron_d1_backup_skipped', { reason: 'BACKUPS binding no configurado' })
+    return
+  }
+
+  const result = await createDatabaseBackup(env.DB, env.BACKUPS, {
     environment: env.ENVIRONMENT,
   })
 

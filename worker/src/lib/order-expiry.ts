@@ -1,3 +1,6 @@
+// Marca en reserved_order_id para reservas manuales de productos que estaban ocultos.
+export const MANUAL_RESERVATION_FROM_HIDDEN = 'manual:hidden'
+
 type ExpireOrdersResult = {
   expiredOrders: number
   releasedProducts: number
@@ -46,7 +49,8 @@ export async function expirePendingOrdersAndReleaseProducts(
   const staleReservationsResult = await db
     .prepare(
       `UPDATE products
-       SET status = 'active', reserved_order_id = NULL, reserved_until = NULL, updated_at = ?
+       SET status = CASE WHEN reserved_order_id = ? THEN 'hidden' ELSE 'active' END,
+           reserved_order_id = NULL, reserved_until = NULL, updated_at = ?
        WHERE status = 'reserved'
          AND reserved_until IS NOT NULL
          AND reserved_until <= ?
@@ -60,7 +64,7 @@ export async function expirePendingOrdersAndReleaseProducts(
            )
          )`
     )
-    .bind(now, now)
+    .bind(MANUAL_RESERVATION_FROM_HIDDEN, now, now)
     .run()
 
   const releasedStaleReservationsCount = staleReservationsResult.meta?.changes ?? 0

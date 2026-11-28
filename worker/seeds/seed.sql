@@ -36,13 +36,14 @@ INSERT INTO settings (key, value) VALUES
 -- El hash se genera con PBKDF2-SHA256 + salt + ADMIN_PEPPER del .dev.vars
 --
 -- Usuario: admin
--- Contraseña: DEBE CAMBIARSE (ver README)
+-- Contraseña: genera el hash con `pnpm --filter worker hash-password <clave>`
+-- y reemplaza REEMPLAZAR_CON_HASH_GENERADO. Con el placeholder el login falla (seguro por defecto).
 -- ============================================================
 INSERT INTO admins (id, username, password_hash, created_at) VALUES
   (
     'adm_01_bap_shop_default',
     'admin',
-    'pbkdf2$28820f95611d0ef20f9ae680eb1077d9672ccf62e52d188fe095af268feaedbb$df2402c39fc87f2b5c6b953a53e791ad724d24d87bd029982e0a12f1b3d637d3',
+    'REEMPLAZAR_CON_HASH_GENERADO',
     '2026-03-22T00:00:00.000Z'
   ),
   (

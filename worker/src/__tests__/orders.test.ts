@@ -145,9 +145,13 @@ describe('Orders and scheduled jobs', () => {
 
     await handleScheduled('0 4 * * SUN', env)
 
-    const backups = await env.R2.list({ prefix: 'backups/d1/' })
-    const backupObject = backups.objects[0] ? await env.R2.get(backups.objects[0].key) : null
+    const backups = await env.BACKUPS!.list({ prefix: 'backups/d1/' })
+    const backupObject = backups.objects[0] ? await env.BACKUPS!.get(backups.objects[0].key) : null
     expect(backupObject).not.toBeNull()
+
+    // El bucket de imagenes es publico: jamas debe recibir backups.
+    const publicBucketBackups = await env.R2.list({ prefix: 'backups/' })
+    expect(publicBucketBackups.objects).toHaveLength(0)
 
     const backupPayload = await backupObject!.json<{
       tables: {

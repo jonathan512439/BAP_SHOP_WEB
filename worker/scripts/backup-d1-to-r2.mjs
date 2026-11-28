@@ -26,7 +26,12 @@ const BACKUP_TABLES = [
 const options = parseArgs(process.argv.slice(2))
 const envName = options.env || 'production'
 const database = options.database || 'bap-shop-db'
-const bucket = options.bucket || 'bap-shop-images'
+// Bucket privado: los backups contienen datos personales y nunca van al bucket publico de imagenes.
+const bucket = options.bucket || (envName === 'staging' ? 'bap-shop-backups-staging' : 'bap-shop-backups')
+if (/images/.test(bucket)) {
+  console.error('Rechazado: no se permiten backups en un bucket de imagenes (es publico).')
+  process.exit(1)
+}
 const dryRun = Boolean(options.dryRun)
 
 try {

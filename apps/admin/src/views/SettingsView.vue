@@ -4,11 +4,12 @@ import {
   buildWhatsappMessage,
   DEFAULT_WHATSAPP_TEMPLATE,
   buildWhatsappUrl,
+  MIN_ADMIN_PASSWORD_LENGTH,
   normalizePhone,
   type OrderItem,
   PRODUCT_TYPE,
 } from '@bap-shop/shared'
-import { apiClient } from '../api/client'
+import { apiClient, setCsrfToken } from '../api/client'
 import FormField from '../components/FormField.vue'
 import FormTextarea from '../components/FormTextarea.vue'
 import {
@@ -222,8 +223,8 @@ const changePassword = async () => {
     return
   }
 
-  if (passwordForm.value.newPassword.length < 8) {
-    passwordFeedback.value = 'La nueva contraseña debe tener al menos 8 caracteres.'
+  if (passwordForm.value.newPassword.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    passwordFeedback.value = `La nueva contraseña debe tener al menos ${MIN_ADMIN_PASSWORD_LENGTH} caracteres.`
     return
   }
 
@@ -235,13 +236,17 @@ const changePassword = async () => {
   isChangingPassword.value = true
 
   try {
-    await apiClient('/auth/password', {
+    const response = await apiClient<{ data?: { csrfToken?: string } }>('/auth/password', {
       method: 'PATCH',
       body: {
         currentPassword: passwordForm.value.currentPassword,
         newPassword: passwordForm.value.newPassword,
       },
     })
+    // El servidor rota la sesion y el token CSRF al cambiar la contraseña.
+    if (response.data?.csrfToken) {
+      setCsrfToken(response.data.csrfToken)
+    }
     passwordForm.value.currentPassword = ''
     passwordForm.value.newPassword = ''
     passwordForm.value.confirmPassword = ''
@@ -481,7 +486,7 @@ const changePassword = async () => {
           <input v-model="passwordForm.currentPassword" type="password" class="form-input" autocomplete="current-password" />
         </FormField>
 
-        <FormField label="Nueva contraseña" help="Usa al menos 8 caracteres para una credencial más robusta.">
+        <FormField label="Nueva contraseña" :help="`Usa al menos ${MIN_ADMIN_PASSWORD_LENGTH} caracteres para una credencial más robusta.`">
           <input v-model="passwordForm.newPassword" type="password" class="form-input" autocomplete="new-password" />
         </FormField>
 

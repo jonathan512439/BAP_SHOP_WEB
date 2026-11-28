@@ -13,16 +13,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "vue": "^3.5.0",
-    "vue-router": "^4.4.0",
-    "pinia": "^2.2.0",
-    "@bap-shop/shared": "workspace:*"
+    "@bap-shop/shared": "workspace:*",
+    "pinia": "^2.3.1",
+    "vue": "^3.5.43",
+    "vue-router": "^4.6.4"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^6.0.6",
+    "@vitejs/plugin-vue": "^6.0.9",
     "typescript": "^5.9.3",
     "vite": "^6.4.3",
-    "vitest": "^4.1.6",
-    "vue-tsc": "^3.2.9"
+    "vitest": "^4.1.11",
+    "vue-tsc": "^3.3.12"
   }
 }

@@ -6,6 +6,8 @@
 	"compatibility_flags": [
 		"nodejs_compat"
 	],
+	// Evita publicar un worker en *.workers.dev si alguien ejecuta `wrangler deploy` sin --env.
+	"workers_dev": false,
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -17,7 +19,11 @@
 		{
 			"binding": "R2",
 			"bucket_name": "bap-shop-images"
-		}
+		},
+				{
+					"binding": "BACKUPS",
+					"bucket_name": "bap-shop-backups"
+				}
 	],
 	"kv_namespaces": [
 		{
@@ -25,6 +31,11 @@
 			"id": "1a697ad608d9445aafbcb89dbda3a94e"
 		}
 	],
+			// Rate limiting atomico por ubicacion (complementa el contador en KV).
+			"ratelimits": [
+				{ "name": "LOGIN_RATE_LIMITER", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
+				{ "name": "ORDERS_RATE_LIMITER", "namespace_id": "3002", "simple": { "limit": 5, "period": 60 } }
+			],
 	"vars": {
 		"ENVIRONMENT": "development",
 		"STORE_DOMAIN": "localhost:5173",
@@ -37,6 +48,12 @@
 	},
 	"env": {
 		"production": {
+			"routes": [
+				{
+					"pattern": "api.bab-shop.com",
+					"custom_domain": true
+				}
+			],
 			"triggers": {
 				"crons": [
 					"*/5 * * * *",
@@ -62,6 +79,10 @@
 				{
 					"binding": "R2",
 					"bucket_name": "bap-shop-images"
+				},
+				{
+					"binding": "BACKUPS",
+					"bucket_name": "bap-shop-backups"
 				}
 			],
 			"kv_namespaces": [
@@ -69,10 +90,21 @@
 					"binding": "KV",
 					"id": "1a697ad608d9445aafbcb89dbda3a94e"
 				}
+			],
+			// Rate limiting atomico por ubicacion (complementa el contador en KV).
+			"ratelimits": [
+				{ "name": "LOGIN_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+				{ "name": "ORDERS_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }
 			]
 		},
 		"staging": {
 			"name": "bap-shop-worker-staging",
+			"routes": [
+				{
+					"pattern": "api-staging.bab-shop.com",
+					"custom_domain": true
+				}
+			],
 			"triggers": {
 				"crons": []
 			},
@@ -95,6 +127,10 @@
 				{
 					"binding": "R2",
 					"bucket_name": "bap-shop-images-staging"
+				},
+				{
+					"binding": "BACKUPS",
+					"bucket_name": "bap-shop-backups-staging"
 				}
 			],
 			"kv_namespaces": [
@@ -102,6 +138,11 @@
 					"binding": "KV",
 					"id": "30b4bf7aadda44eda99c9903bb4f74e4"
 				}
+			],
+			// Rate limiting atomico por ubicacion (complementa el contador en KV).
+			"ratelimits": [
+				{ "name": "LOGIN_RATE_LIMITER", "namespace_id": "2001", "simple": { "limit": 10, "period": 60 } },
+				{ "name": "ORDERS_RATE_LIMITER", "namespace_id": "2002", "simple": { "limit": 5, "period": 60 } }
 			]
 		}
 	}

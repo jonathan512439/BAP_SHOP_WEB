@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --env production",
+    "deploy:staging": "wrangler deploy --env staging",
     "build": "tsc --noEmit",
     "hash-password": "node ./scripts/hash-password.mjs",
+    "reset-admin-password": "node ./scripts/reset-admin-password.mjs",
     "verify-password": "node ./scripts/verify-password.mjs",
     "migrate:image-variants": "node ./scripts/migrate-product-image-variants.mjs",
     "backup:d1": "node ./scripts/backup-d1-to-r2.mjs",
@@ -19,14 +21,14 @@
   "dependencies": {
     "@bap-shop/shared": "workspace:*",
     "@hono/zod-validator": "^0.3.0",
-    "hono": "^4.12.27",
-    "zod": "^3.23.0"
+    "hono": "^4.13.12",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.16.4",
-    "@cloudflare/workers-types": "^4.20260511.1",
+    "@cloudflare/vitest-pool-workers": "^0.16.20",
+    "@cloudflare/workers-types": "^5.20261003.1",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.6",
-    "wrangler": "^4.90.1"
+    "vitest": "^4.1.11",
+    "wrangler": "^4.147.0"
   }
 }
