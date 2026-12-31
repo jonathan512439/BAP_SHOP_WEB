@@ -64,6 +64,10 @@ onMounted(() => {
     </div>
 
     <div class="search-container">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.9-3.9" />
+      </svg>
       <input
         v-model="catalogStore.searchQuery"
         type="search"
@@ -223,15 +227,29 @@ onMounted(() => {
 }
 
 .search-container {
+  position: relative;
   width: 100%;
+}
+
+.search-icon {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 1.25rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  color: var(--accent-primary);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .search-input {
   width: 100%;
-  padding: 1rem 1.5rem;
+  padding: 1rem 1.5rem 1rem 3.4rem;
   border-radius: var(--radius-full);
-  background: var(--surface-glass);
-  border: 1px solid var(--border-light);
+  background: linear-gradient(90deg, rgba(34, 211, 238, 0.16), rgba(34, 211, 238, 0.06)), var(--bg-tertiary);
+  border: 2px solid var(--accent-primary);
+  box-shadow: 0 0 22px var(--accent-glow);
   color: var(--text-primary);
   font-size: 1rem;
   backdrop-filter: blur(12px);
@@ -239,10 +257,15 @@ onMounted(() => {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
+.search-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
 .search-input:focus {
   outline: none;
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.15);
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.4), 0 0 28px var(--accent-glow);
 }
 
 /* Skeletons */
