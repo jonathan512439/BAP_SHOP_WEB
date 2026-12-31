@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import type { CatalogCard } from '@bap-shop/shared'
-import { formatPrice, PHYSICAL_CONDITION_LABELS, PRODUCT_STATUS } from '@bap-shop/shared'
+import { formatPrice, MAX_CART_ITEMS, PHYSICAL_CONDITION_LABELS, PRODUCT_STATUS } from '@bap-shop/shared'
 import { useCartStore } from '../stores/cart'
 
 const props = defineProps<{
@@ -49,7 +49,9 @@ const promoEndsLabel = computed(() => {
 
 const addToCart = () => {
   if (isUnavailable.value) return
-  cartStore.addItem(props.product)
+  if (!cartStore.addItem(props.product) && cartStore.isFull) {
+    window.alert(`Puedes reservar hasta ${MAX_CART_ITEMS} articulos por pedido. Completa este pedido y luego haz otro.`)
+  }
 }
 
 const openDetail = () => {

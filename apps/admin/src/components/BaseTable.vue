@@ -7,7 +7,7 @@ defineProps<{
 </script>
 
 <template>
-  <div class="table-container">
+  <div class="table-container responsive-table">
     <table>
       <slot name="head" />
       <tbody v-if="!empty">

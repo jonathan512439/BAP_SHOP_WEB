@@ -1,15 +1,14 @@
 import { Hono } from 'hono'
-import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { HonoEnv } from '../../types/env'
+import { queueCatalogRefresh } from '../../lib/catalog-refresh'
 import { RATE_LIMITS, authMiddleware, csrfMiddleware, validateUuidParams, rateLimitMiddleware } from '../../middleware'
 import { logAction } from '../../lib/audit'
 import { markCatalogDirty } from '../../lib/catalog-dirty'
-import { rebuildCatalogSnapshots } from '../../lib/catalog-builder'
+import { MANUAL_RESERVATION_FROM_HIDDEN } from '../../lib/order-expiry'
 import { matchesContentType } from '../../lib/file-signatures'
-import { logError, serializeError } from '../../lib/logger'
-import { loadSettingsByKeys, upsertSetting } from '../../lib/settings'
+import { loadSettingsByKeys } from '../../lib/settings'
 import {
   DEFAULT_ORDER_EXPIRY_MINUTES,
   generateId,
@@ -234,7 +233,7 @@ adminProductsRouter.put('/:id', rateLimitMiddleware(RATE_LIMITS.adminMutation), 
   // Rebuild si el producto es visible
   if (isCatalogVisibleStatus(product.status)) {
     await markCatalogDirty(c.env.DB)
-    queueCatalogRefreshAfterProductMutation(c, {
+    queueCatalogRefresh(c, {
       event: 'product.update',
       productId: id,
     })
@@ -277,21 +276,26 @@ adminProductsRouter.patch('/:id/status', rateLimitMiddleware(RATE_LIMITS.adminMu
   const manualReservedUntil = newStatus === 'reserved'
     ? await getManualReservationExpiry(c.env.DB)
     : null
+  // Una reserva manual de un producto oculto se marca para que, al vencer, vuelva a
+  // 'hidden' y no quede publicado como 'active'.
+  const reservedOrderMarker = newStatus === 'reserved' && product.status === 'hidden'
+    ? MANUAL_RESERVATION_FROM_HIDDEN
+    : null
 
   await c.env.DB.prepare(
     `UPDATE products SET status = ?, updated_at = ?,
-     reserved_order_id = CASE WHEN ? IN ('active', 'sold', 'hidden', 'reserved') THEN NULL ELSE reserved_order_id END,
+     reserved_order_id = ?,
      reserved_until = CASE
        WHEN ? = 'reserved' THEN ?
        WHEN ? IN ('active', 'sold', 'hidden') THEN NULL
        ELSE reserved_until
      END
      WHERE id = ?`
-  ).bind(newStatus, now, newStatus, newStatus, manualReservedUntil, newStatus, id).run()
+  ).bind(newStatus, now, reservedOrderMarker, newStatus, manualReservedUntil, newStatus, id).run()
 
   await logAction(c.env.DB, c.get('adminId'), 'product.status', 'product', id, { status: product.status }, { status: newStatus })
   await markCatalogDirty(c.env.DB)
-  queueCatalogRefreshAfterProductMutation(c, {
+  queueCatalogRefresh(c, {
     event: 'product.status',
     productId: id,
   })
@@ -362,7 +366,7 @@ adminProductsRouter.delete('/:id', rateLimitMiddleware(RATE_LIMITS.adminMutation
 
   await logAction(c.env.DB, c.get('adminId'), 'product.delete', 'product', id, product, null)
   await markCatalogDirty(c.env.DB)
-  queueCatalogRefreshAfterProductMutation(c, {
+  queueCatalogRefresh(c, {
     event: 'product.delete',
     productId: id,
   })
@@ -389,7 +393,7 @@ adminProductsRouter.patch('/:id/sort', rateLimitMiddleware(RATE_LIMITS.adminMuta
     .bind(sort_order, nowISO(), id).run()
   await logAction(c.env.DB, c.get('adminId'), 'product.sort', 'product', id, { sort_order: product.sort_order }, { sort_order })
   await markCatalogDirty(c.env.DB)
-  queueCatalogRefreshAfterProductMutation(c, {
+  queueCatalogRefresh(c, {
     event: 'product.sort',
     productId: id,
   })
@@ -489,7 +493,7 @@ adminProductsRouter.post('/:id/images', rateLimitMiddleware(RATE_LIMITS.imageUpl
     const productAfter = await c.env.DB.prepare('SELECT status FROM products WHERE id = ?').bind(id).first<{ status: string }>()
     if (isCatalogVisibleStatus(productAfter?.status)) {
       await markCatalogDirty(c.env.DB)
-      queueCatalogRefreshAfterProductMutation(c, {
+      queueCatalogRefresh(c, {
         event: 'image.upload',
         productId: id,
       })
@@ -556,7 +560,7 @@ adminProductsRouter.delete('/:id/images/:imgId', rateLimitMiddleware(RATE_LIMITS
   const productAfter = await c.env.DB.prepare('SELECT status FROM products WHERE id = ?').bind(id).first<{ status: string }>()
   if (isCatalogVisibleStatus(productAfter?.status)) {
     await markCatalogDirty(c.env.DB)
-    queueCatalogRefreshAfterProductMutation(c, {
+    queueCatalogRefresh(c, {
       event: 'image.delete',
       productId: id,
     })
@@ -594,7 +598,7 @@ adminProductsRouter.patch('/:id/images/:imgId/primary', rateLimitMiddleware(RATE
   const productAfter = await c.env.DB.prepare('SELECT status FROM products WHERE id = ?').bind(id).first<{ status: string }>()
   if (isCatalogVisibleStatus(productAfter?.status)) {
     await markCatalogDirty(c.env.DB)
-    queueCatalogRefreshAfterProductMutation(c, {
+    queueCatalogRefresh(c, {
       event: 'image.primary',
       productId: id,
     })
@@ -642,7 +646,7 @@ adminProductsRouter.patch('/:id/images/sort', rateLimitMiddleware(RATE_LIMITS.ad
   const productAfter = await c.env.DB.prepare('SELECT status FROM products WHERE id = ?').bind(id).first<{ status: string }>()
   if (isCatalogVisibleStatus(productAfter?.status)) {
     await markCatalogDirty(c.env.DB)
-    queueCatalogRefreshAfterProductMutation(c, {
+    queueCatalogRefresh(c, {
       event: 'image.sort',
       productId: id,
     })
@@ -650,40 +654,6 @@ adminProductsRouter.patch('/:id/images/sort', rateLimitMiddleware(RATE_LIMITS.ad
 
   return c.json({ success: true })
 })
-
-async function refreshCatalogAfterProductMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; productId: string }
-): Promise<void> {
-  try {
-    await rebuildCatalogSnapshots(c.env.DB, c.env.R2, c.env.R2_PUBLIC_DOMAIN)
-    await upsertSetting(c.env.DB, 'catalog_dirty', '0')
-  } catch (error) {
-    try {
-      await markCatalogDirty(c.env.DB)
-    } catch {
-      // noop: mantener resiliencia del endpoint; error principal queda logueado abajo.
-    }
-    logError('catalog_rebuild_after_product_change_failed', {
-      requestId: c.get('requestId'),
-      event: context.event,
-      productId: context.productId,
-      error: serializeError(error, c.env.ENVIRONMENT !== 'production'),
-    })
-  }
-}
-
-function queueCatalogRefreshAfterProductMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; productId: string }
-) {
-  const task = refreshCatalogAfterProductMutation(c, context)
-  if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
-    c.executionCtx.waitUntil(task)
-    return
-  }
-  void task
-}
 
 // ============================================================
 // Helper: validar producto para activación

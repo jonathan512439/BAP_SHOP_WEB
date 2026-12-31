@@ -92,7 +92,7 @@ export const SETTINGS_KEYS = {
 } as const
 
 // Defaults
-export const DEFAULT_ORDER_EXPIRY_MINUTES = 120
+export const DEFAULT_ORDER_EXPIRY_MINUTES = 60
 export const DEFAULT_STORE_NAME = 'BAP Shop'
 export const DEFAULT_WHATSAPP_TEMPLATE = [
   '*{{store_name_upper}}*',
@@ -138,5 +138,7 @@ export const PRODUCT_IMAGE_VARIANT_LIMITS_BYTES: Record<ProductImageVariant, num
   detail: 1500 * 1024,
   full: 3000 * 1024,
 }
-export const MAX_CART_ITEMS = 20
+// Maximo de articulos por pedido. Limita el acaparamiento de inventario (cada articulo es unico).
+export const MAX_CART_ITEMS = 5
 export const SESSION_DURATION_HOURS = 8
+export const MIN_ADMIN_PASSWORD_LENGTH = 12

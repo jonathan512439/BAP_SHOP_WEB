@@ -3,15 +3,30 @@ import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { HonoEnv } from '../types/env'
-import { RATE_LIMITS, rateLimitMiddleware, sha256 } from '../middleware'
+import { queueCatalogRefresh } from '../lib/catalog-refresh'
+import { RATE_LIMITS, edgeRateLimitMiddleware, rateLimitMiddleware, sha256 } from '../middleware'
 import { validateAndPriceCart, calculateTotals, buildPriceChanges } from '../lib/pricing'
 import { createOrderTransaction, ConcurrencyError } from '../lib/orders'
 import { markCatalogDirty } from '../lib/catalog-dirty'
-import { rebuildCatalogSnapshots } from '../lib/catalog-builder'
-import { verifyTurnstile } from '../lib/turnstile'
-import { loadSettingsByKeys, upsertSetting } from '../lib/settings'
-import { logError, logWarn, serializeError } from '../lib/logger'
-import { buildWhatsappMessage, buildWhatsappUrl, validateName, validatePhone, MAX_CART_ITEMS } from '@bap-shop/shared'
+import { expectedTurnstileHostnames, verifyTurnstileDetailed } from '../lib/turnstile'
+import { loadSettingsByKeys } from '../lib/settings'
+import { logWarn, serializeError } from '../lib/logger'
+import { getClientIp } from '../lib/request-ip'
+import {
+  addReservedItemsForIp,
+  countPendingOrdersForPhone,
+  getReservedItemsForIp,
+  MAX_PENDING_ORDERS_PER_PHONE,
+  MAX_RESERVED_ITEMS_PER_IP,
+} from '../lib/reservation-limits'
+import {
+  buildWhatsappMessage,
+  buildWhatsappUrl,
+  DEFAULT_ORDER_EXPIRY_MINUTES,
+  validateName,
+  validatePhone,
+  MAX_CART_ITEMS,
+} from '@bap-shop/shared'
 
 export const ordersRouter = new Hono<HonoEnv>()
 
@@ -55,11 +70,15 @@ const createOrderSchema = z.object({
       })
     )
     .min(1)
-    .max(MAX_CART_ITEMS),
+    .max(MAX_CART_ITEMS)
+    .refine((items) => new Set(items.map((item) => item.productId)).size === items.length, {
+      message: 'El carrito contiene articulos repetidos',
+    }),
 })
 
 ordersRouter.post(
   '/',
+  edgeRateLimitMiddleware('ORDERS_RATE_LIMITER'),
   rateLimitMiddleware(RATE_LIMITS.publicOrders),
   zValidator('json', createOrderSchema),
   async (c) => {
@@ -107,13 +126,37 @@ ordersRouter.post(
     }
 
     const turnstileSecret = c.env.TURNSTILE_SECRET_STORE ?? c.env.TURNSTILE_SECRET
-    const turnstileOk = await verifyTurnstile(turnstileToken, turnstileSecret, {
+    const turnstile = await verifyTurnstileDetailed(turnstileToken, turnstileSecret, {
       requestId: c.get('requestId'),
       source: 'orders.create',
       environment: c.env.ENVIRONMENT,
+      remoteIp: getClientIp(c),
+      expectedHostnames: expectedTurnstileHostnames(c.env.STORE_DOMAIN),
     })
-    if (!turnstileOk) {
-      return c.json({ success: false, error: 'Verificacion de seguridad fallida' }, 422)
+    if (!turnstile.success) {
+      if (turnstile.reason === 'config') {
+        // Error del servidor: el cliente no puede resolverlo reintentando.
+        return c.json(
+          {
+            success: false,
+            code: 'turnstile_unavailable',
+            error: 'La verificacion de seguridad no esta disponible en este momento. Intenta mas tarde o escribenos por WhatsApp.',
+          },
+          503
+        )
+      }
+
+      return c.json(
+        {
+          success: false,
+          code: turnstile.reason === 'token' ? 'turnstile_failed' : 'turnstile_unavailable',
+          error:
+            turnstile.reason === 'token'
+              ? 'La verificacion de seguridad vencio o ya fue usada. Completala de nuevo y vuelve a enviar.'
+              : 'No pudimos confirmar la verificacion de seguridad. Intenta nuevamente en unos segundos.',
+        },
+        422
+      )
     }
 
     const { valid, invalid } = await validateAndPriceCart(c.env.DB, items)
@@ -132,11 +175,41 @@ ordersRouter.post(
       return c.json({ success: false, error: 'El carrito esta vacio' }, 422)
     }
 
+    const clientIp = getClientIp(c)
+    const pendingForPhone = await countPendingOrdersForPhone(c.env.DB, customerPhone, new Date().toISOString())
+    if (pendingForPhone >= MAX_PENDING_ORDERS_PER_PHONE) {
+      logWarn('orders_limit_phone', { requestId: c.get('requestId'), pendingForPhone })
+      return c.json(
+        {
+          success: false,
+          code: 'pending_limit',
+          error: 'Ya tienes pedidos pendientes con este telefono. Coordina esos pedidos por WhatsApp antes de reservar mas articulos.',
+        },
+        429
+      )
+    }
+
+    if (clientIp) {
+      const reservedForIp = await getReservedItemsForIp(c.env.KV, clientIp)
+      if (reservedForIp + valid.length > MAX_RESERVED_ITEMS_PER_IP) {
+        logWarn('orders_limit_ip', { requestId: c.get('requestId'), reservedForIp, requested: valid.length })
+        return c.json(
+          {
+            success: false,
+            code: 'pending_limit',
+            error: 'Se alcanzo el limite de articulos reservados desde tu conexion. Intenta mas tarde o escribenos por WhatsApp.',
+          },
+          429
+        )
+      }
+    }
+
     const { subtotal, discount, total } = calculateTotals(valid)
     const expiryRow = await c.env.DB
       .prepare(`SELECT value FROM settings WHERE key = 'order_expiry_minutes'`)
       .first<{ value: string }>()
-    const expiryMinutes = parseInt(expiryRow?.value ?? '120', 10)
+    const parsedExpiry = Number.parseInt(expiryRow?.value ?? '', 10)
+    const expiryMinutes = Number.isFinite(parsedExpiry) && parsedExpiry > 0 ? parsedExpiry : DEFAULT_ORDER_EXPIRY_MINUTES
 
     if (idempotencyStorageKey) {
       await writeIdempotencyRecord(c, idempotencyStorageKey, {
@@ -167,6 +240,17 @@ ordersRouter.post(
         expiryMinutes,
       })
       orderCreated = true
+
+      if (clientIp) {
+        try {
+          await addReservedItemsForIp(c.env.KV, clientIp, valid.length, expiryMinutes)
+        } catch (counterError) {
+          logWarn('orders_ip_counter_failed', {
+            requestId: c.get('requestId'),
+            error: serializeError(counterError, c.env.ENVIRONMENT !== 'production'),
+          })
+        }
+      }
 
       const settings = await getWhatsappSettings(c.env.DB)
       const orderItems = valid.map((item) => ({
@@ -202,7 +286,7 @@ ordersRouter.post(
       const whatsappUrl = buildWhatsappUrl(settings.whatsapp_number, message)
 
       await markCatalogDirty(c.env.DB)
-      queueCatalogRefreshAfterInventoryMutation(c, {
+      queueCatalogRefresh(c, {
         event: 'orders_reserved',
         orderId: orderResult.orderId,
       })
@@ -266,7 +350,7 @@ function normalizeIdempotencyKey(value: string | null | undefined) {
 }
 
 function buildIdempotencyStorageKey(c: Context<HonoEnv>, idempotencyKey: string) {
-  const ip = c.req.header('CF-Connecting-IP') ?? c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ?? 'unknown'
+  const ip = getClientIp(c) ?? 'unknown'
   return `idem:orders:${ip}:${idempotencyKey}`
 }
 
@@ -319,44 +403,4 @@ async function getWhatsappSettings(db: D1Database): Promise<{
     whatsapp_header: map['whatsapp_header'] ?? '',
     whatsapp_template: map['whatsapp_template'] ?? '',
   }
-}
-
-async function refreshCatalogAfterInventoryMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; orderId?: string }
-): Promise<void> {
-  try {
-    await rebuildCatalogSnapshots(c.env.DB, c.env.R2, c.env.R2_PUBLIC_DOMAIN)
-    await upsertSetting(c.env.DB, 'catalog_dirty', '0')
-  } catch (error) {
-    logError('catalog_rebuild_after_inventory_change_failed', {
-      requestId: c.get('requestId'),
-      event: context.event,
-      orderId: context.orderId ?? null,
-      error: serializeError(error, c.env.ENVIRONMENT !== 'production'),
-    })
-
-    try {
-      await markCatalogDirty(c.env.DB)
-    } catch (dirtyError) {
-      logError('catalog_dirty_mark_failed', {
-        requestId: c.get('requestId'),
-        event: context.event,
-        orderId: context.orderId ?? null,
-        error: serializeError(dirtyError, c.env.ENVIRONMENT !== 'production'),
-      })
-    }
-  }
-}
-
-function queueCatalogRefreshAfterInventoryMutation(
-  c: Context<HonoEnv>,
-  context: { event: string; orderId?: string }
-) {
-  const task = refreshCatalogAfterInventoryMutation(c, context)
-  if (c.executionCtx && typeof c.executionCtx.waitUntil === 'function') {
-    c.executionCtx.waitUntil(task)
-    return
-  }
-  void task
 }

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { nowISO } from '@bap-shop/shared'
 import type { HonoEnv } from '../types/env'
-import { rebuildCatalogSnapshots } from '../lib/catalog-builder'
+import { rebuildCatalogClearingDirtyFirst } from '../lib/catalog-refresh'
 import { expirePendingOrdersAndReleaseProducts } from '../lib/order-expiry'
 import { expireEndedPromotions } from '../lib/promotion-expiry'
 import { logError, logInfo, serializeError } from '../lib/logger'
@@ -81,7 +81,7 @@ async function runCatalogMaintenanceIfNeeded(
       return
     }
 
-    await rebuildCatalogSnapshots(c.env.DB, c.env.R2, c.env.R2_PUBLIC_DOMAIN)
+    await rebuildCatalogClearingDirtyFirst(c.env)
     logInfo('public_assets_catalog_maintenance', {
       requestId: c.get('requestId'),
       expiredOrders: ordersResult.expiredOrders,

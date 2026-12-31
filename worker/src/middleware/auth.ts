@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from 'hono'
 import type { HonoEnv } from '../types/env'
 import { logWarn } from '../lib/logger'
+import { getClientIp } from '../lib/request-ip'
 
 type SessionIpMode = 'strict' | 'subnet' | 'off'
 
@@ -35,31 +36,32 @@ export const authMiddleware = (): MiddlewareHandler<HonoEnv> => {
       return c.json({ success: false, error: 'Sesion invalida o expirada' }, 401)
     }
 
-    const currentIp = getRequestIp(c)
+    const currentIp = getClientIp(c)
     const ipMode = resolveSessionIpMode(c.env.ENVIRONMENT, c.env.SESSION_IP_MODE)
 
-    if (row.ip_address && currentIp && !isSessionIpAllowed(row.ip_address, currentIp, ipMode)) {
-      if (ipMode === 'strict') {
+    if (ipMode !== 'off' && row.ip_address && currentIp && row.ip_address !== currentIp) {
+      if (!isSessionIpAllowed(row.ip_address, currentIp, ipMode)) {
+        // Cookie usada desde otra red: se trata como posible robo de sesion.
         await c.env.DB.prepare('DELETE FROM admin_sessions WHERE id = ?')
           .bind(row.id)
           .run()
 
+        logWarn('auth_session_ip_rejected', {
+          requestId: c.get('requestId'),
+          sessionId: row.id,
+          adminId: row.admin_id,
+          previousIp: row.ip_address,
+          currentIp,
+          mode: ipMode,
+        })
+
         return c.json({ success: false, error: 'Sesion invalida por cambio de red. Vuelve a iniciar sesion.' }, 401)
       }
 
-      // En modo subnet/off permitimos continuidad y registramos la nueva IP observada.
+      // Misma subred (modo subnet): se acepta y se registra la IP nueva.
       await c.env.DB.prepare('UPDATE admin_sessions SET ip_address = ? WHERE id = ?')
         .bind(currentIp, row.id)
         .run()
-
-      logWarn('auth_session_ip_rotated', {
-        requestId: c.get('requestId'),
-        sessionId: row.id,
-        adminId: row.admin_id,
-        previousIp: row.ip_address,
-        currentIp,
-        mode: ipMode,
-      })
     }
 
     c.set('sessionId', row.id)
@@ -87,7 +89,7 @@ export const csrfMiddleware = (): MiddlewareHandler<HonoEnv> => {
     const headerToken = c.req.header('X-CSRF-Token')
     const sessionCsrf = c.get('csrfToken')
 
-    if (!headerToken || !sessionCsrf || headerToken !== sessionCsrf) {
+    if (!headerToken || !sessionCsrf || !constantTimeEqual(headerToken, sessionCsrf)) {
       return c.json({ success: false, error: 'Token CSRF invalido' }, 403)
     }
 
@@ -95,8 +97,16 @@ export const csrfMiddleware = (): MiddlewareHandler<HonoEnv> => {
   }
 }
 
-function getRequestIp(c: Parameters<MiddlewareHandler<HonoEnv>>[0]) {
-  return c.req.header('CF-Connecting-IP') ?? c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ?? null
+/**
+ * Comparacion a tiempo constante para tokens (evita ataques de temporizacion).
+ */
+export function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let index = 0; index < a.length; index += 1) {
+    diff |= a.charCodeAt(index) ^ b.charCodeAt(index)
+  }
+  return diff === 0
 }
 
 function resolveSessionIpMode(environment: HonoEnv['Bindings']['ENVIRONMENT'], configuredMode?: string): SessionIpMode {

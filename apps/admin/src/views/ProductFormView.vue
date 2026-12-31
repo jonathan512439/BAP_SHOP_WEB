@@ -90,6 +90,9 @@ const activationErrors = ref<string[]>([])
 const imageIdPendingDelete = ref<string | null>(null)
 const isDeletingImage = ref(false)
 const feedbackModal = ref<FeedbackModalState | null>(null)
+// Si el producto nuevo ya se creo pero fallo un paso posterior (p. ej. una imagen),
+// los reintentos actualizan ese producto en vez de crear un duplicado.
+const createdProductId = ref<string | null>(null)
 
 const form = ref({
   name: '',
@@ -335,7 +338,7 @@ const removeQueuedImage = (index: number) => {
   if (image) URL.revokeObjectURL(image.previewUrl)
 }
 
-const buildProductPayload = () => {
+const buildProductPayload = (asUpdate: boolean) => {
   const basePayload: Record<string, unknown> = {
     name: form.value.name.trim(),
     description: form.value.description.trim() || undefined,
@@ -343,7 +346,7 @@ const buildProductPayload = () => {
     physical_condition: form.value.physical_condition,
   }
 
-  if (isEdit) {
+  if (asUpdate) {
     if (form.value.type === 'sneaker') {
       return {
         ...basePayload,
@@ -397,25 +400,37 @@ const saveProduct = async () => {
   isSaving.value = true
 
   try {
-    const endpoint = isEdit ? `/admin/products/${productId}` : '/admin/products'
-    const method = isEdit ? 'PUT' : 'POST'
-    const payload = buildProductPayload()
-    const res = await apiClient<{ data: { id: string } }>(endpoint, { method, body: payload })
-    const newProductId = isEdit ? productId : res.data.id
+    const existingId = isEdit ? productId : createdProductId.value
+    let newProductId: string
 
-    if (queuedImages.value.length > 0) {
-      for (const queuedImage of queuedImages.value) {
-        const imagePayload = new FormData()
-        imagePayload.append('thumb', queuedImage.variants.thumb)
-        imagePayload.append('card', queuedImage.variants.card)
-        imagePayload.append('detail', queuedImage.variants.detail)
-        imagePayload.append('full', queuedImage.variants.full)
+    if (existingId) {
+      await apiClient(`/admin/products/${existingId}`, { method: 'PUT', body: buildProductPayload(true) })
+      newProductId = existingId
+    } else {
+      const res = await apiClient<{ data: { id: string } }>('/admin/products', {
+        method: 'POST',
+        body: buildProductPayload(false),
+      })
+      newProductId = res.data.id
+      createdProductId.value = newProductId
+    }
 
-        await apiClient(`/admin/products/${newProductId}/images`, {
-          method: 'POST',
-          body: imagePayload,
-        })
-      }
+    // Cada imagen subida sale de la cola: si una falla, el reintento solo sube las pendientes.
+    while (queuedImages.value.length > 0) {
+      const queuedImage = queuedImages.value[0]
+      const imagePayload = new FormData()
+      imagePayload.append('thumb', queuedImage.variants.thumb)
+      imagePayload.append('card', queuedImage.variants.card)
+      imagePayload.append('detail', queuedImage.variants.detail)
+      imagePayload.append('full', queuedImage.variants.full)
+
+      await apiClient(`/admin/products/${newProductId}/images`, {
+        method: 'POST',
+        body: imagePayload,
+      })
+
+      queuedImages.value.shift()
+      URL.revokeObjectURL(queuedImage.previewUrl)
     }
 
     if (form.value.status !== initialStatus.value && form.value.status !== PRODUCT_STATUS.DRAFT) {
@@ -561,7 +576,7 @@ const setPrimaryImage = async (imgId: string) => {
           />
 
           <FormSelect label="Tipo" help="No se puede cambiar despues de crear el producto.">
-            <select v-model="form.type" class="form-input" :disabled="isEdit" @change="handleTypeChange">
+            <select v-model="form.type" class="form-input" :disabled="isEdit || !!createdProductId" @change="handleTypeChange">
               <option value="sneaker">Sneaker</option>
               <option value="other">Otro</option>
             </select>

@@ -1,4 +1,4 @@
-import { sha256 } from '../middleware/auth'
+import { constantTimeEqual, sha256 } from '../middleware/auth'
 
 // ============================================================
 // Librería de autenticación del admin
@@ -106,15 +106,10 @@ export function generateCsrfToken(): string {
     .join('')
 }
 
-/**
- * Comparación de strings a tiempo constante.
- * Previene timing attacks.
- */
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  }
-  return diff === 0
+// Hash de relleno: se verifica cuando el usuario no existe para que el tiempo de
+// respuesta del login no revele que usuarios existen (enumeracion por temporizacion).
+const DUMMY_PASSWORD_HASH = 'pbkdf2$' + '00'.repeat(SALT_LENGTH) + '$' + '00'.repeat(32)
+
+export async function burnPasswordVerification(password: string, pepper: string): Promise<void> {
+  await verifyPassword(password, DUMMY_PASSWORD_HASH, pepper)
 }

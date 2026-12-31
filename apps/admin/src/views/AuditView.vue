@@ -136,15 +136,15 @@ onMounted(() => {
 
         <template v-for="log in logs" :key="log.id">
           <tr>
-            <td class="text-sm text-secondary">{{ formatDate(log.created_at) }}</td>
-            <td class="text-sm fw-500">{{ log.admin_username || log.admin_id }}</td>
-            <td>
+            <td data-label="Fecha" class="text-sm text-secondary">{{ formatDate(log.created_at) }}</td>
+            <td data-label="Admin" class="text-sm fw-500">{{ log.admin_username || log.admin_id }}</td>
+            <td class="cell-title">
               <span class="action-badge">{{ log.action }}</span>
             </td>
-            <td class="text-sm">{{ log.entity_type }}</td>
-            <td class="text-sm code">{{ log.entity_id || '-' }}</td>
-            <td>
-              <button type="button" class="btn btn-secondary btn-sm" @click="toggleRow(log.id)">
+            <td data-label="Entidad" class="text-sm">{{ log.entity_type }}</td>
+            <td data-label="ID entidad" class="text-sm code">{{ log.entity_id || '-' }}</td>
+            <td class="cell-actions">
+              <button type="button" class="btn btn-secondary btn-sm" :aria-expanded="expandedId === log.id" @click="toggleRow(log.id)">
                 {{ expandedId === log.id ? 'Ocultar' : 'Ver JSON' }}
               </button>
             </td>

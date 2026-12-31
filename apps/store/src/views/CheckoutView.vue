@@ -1,3 +1,34 @@
+<script lang="ts">
+const TURNSTILE_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+
+// Estado de modulo (compartido entre instancias): si el usuario sale y vuelve al
+// checkout mientras el script aun carga, la nueva instancia espera la misma carga
+// en vez de quedarse sin widget.
+let turnstileScriptPromise: Promise<void> | null = null
+
+function loadTurnstileScript(): Promise<void> {
+  if (window.turnstile) return Promise.resolve()
+  if (turnstileScriptPromise) return turnstileScriptPromise
+
+  turnstileScriptPromise = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = TURNSTILE_SCRIPT_URL
+    script.async = true
+    script.defer = true
+    script.dataset.turnstileScript = 'true'
+    script.onload = () => resolve()
+    script.onerror = () => {
+      script.remove()
+      turnstileScriptPromise = null
+      reject(new Error('turnstile_script_load_failed'))
+    }
+    document.head.appendChild(script)
+  })
+
+  return turnstileScriptPromise
+}
+</script>
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
@@ -8,30 +39,14 @@ import { useCartStore } from '../stores/cart'
 import { useOrder } from '../composables/useOrder'
 import { useConnectivity } from '../composables/useConnectivity'
 
-declare global {
-  interface Window {
-    turnstile?: {
-      render: (
-        container: string | HTMLElement,
-        options: {
-          sitekey: string
-          callback: (token: string) => void
-          'error-callback'?: () => void
-          'expired-callback'?: () => void
-        }
-      ) => string | number
-      remove: (widgetId: string | number) => void
-      reset: (widgetId: string | number) => void
-    }
-  }
-}
-
 const router = useRouter()
 const cartStore = useCartStore()
 const { isOnline } = useConnectivity()
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8787'
-const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'
+// La sitekey de prueba solo se permite en desarrollo: en produccion siempre falla
+// contra el secreto real del Worker, por eso aqui se exige la variable de entorno.
+const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || (import.meta.env.DEV ? '1x00000000000000000000AA' : '')
 
 const form = ref({
   customerName: '',
@@ -50,32 +65,55 @@ const { isSubmitting: orderSubmitting, invalidItems, submitError, resetOrderFeed
   useOrder()
 const hasUnavailableItems = computed(() => invalidItems.value.length > 0)
 
-onMounted(() => {
+let isUnmounted = false
+
+onMounted(async () => {
   if (cartStore.items.length === 0) {
     router.push('/zapatillas')
     return
   }
 
-  const existingScript = document.querySelector<HTMLScriptElement>('script[data-turnstile-script="true"]')
-  if (existingScript) {
-    mountTurnstile()
+  if (!turnstileSiteKey) {
+    errors.value.submit = 'La verificacion de seguridad no esta configurada. Escribenos por WhatsApp para completar tu pedido.'
+    console.error('[turnstile] Falta VITE_TURNSTILE_SITE_KEY en el build de produccion')
     return
   }
 
-  const script = document.createElement('script')
-  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-  script.async = true
-  script.defer = true
-  script.dataset.turnstileScript = 'true'
-  script.onload = mountTurnstile
-  document.head.appendChild(script)
+  try {
+    await loadTurnstileScript()
+  } catch {
+    if (!isUnmounted) {
+      errors.value.submit =
+        'No se pudo cargar la verificacion de seguridad. Desactiva el bloqueador de anuncios para este sitio o prueba otra red y recarga la pagina.'
+    }
+    return
+  }
+
+  if (!isUnmounted) {
+    mountTurnstile()
+  }
 })
 
 onUnmounted(() => {
+  isUnmounted = true
   if (window.turnstile && turnstileWidgetId.value !== null) {
     window.turnstile.remove(turnstileWidgetId.value)
   }
+  turnstileWidgetId.value = null
 })
+
+function describeTurnstileError(errorCode: string) {
+  if (errorCode.startsWith('1102')) {
+    return 'Este dominio no esta autorizado en la verificacion de seguridad. Avisanos por WhatsApp para completar tu pedido.'
+  }
+  if (errorCode.startsWith('1101') || errorCode.startsWith('1100')) {
+    return 'La verificacion de seguridad esta mal configurada. Avisanos por WhatsApp para completar tu pedido.'
+  }
+  if (errorCode.startsWith('2005')) {
+    return 'Tu navegador bloqueo la verificacion de seguridad. Desactiva extensiones de bloqueo para este sitio y recarga la pagina.'
+  }
+  return 'No se pudo completar la verificacion de seguridad. Recarga la pagina e intenta de nuevo.'
+}
 
 function mountTurnstile() {
   if (!window.turnstile || turnstileWidgetId.value !== null) {
@@ -84,17 +122,36 @@ function mountTurnstile() {
 
   turnstileWidgetId.value = window.turnstile.render('#turnstile-container', {
     sitekey: turnstileSiteKey,
+    language: 'es',
     callback: (token: string) => {
       turnstileToken.value = token
       errors.value.submit = ''
     },
-    'error-callback': () => {
-      errors.value.submit = 'No se pudo validar la seguridad. Revisa que Turnstile permita este dominio y recarga la pagina.'
+    'error-callback': (errorCode: string) => {
+      turnstileToken.value = ''
+      console.warn('[turnstile] error', errorCode)
+      errors.value.submit = `${describeTurnstileError(String(errorCode ?? ''))} (codigo ${errorCode})`
+      // false = dejar que Turnstile aplique su reintento automatico.
+      return false
     },
     'expired-callback': () => {
       turnstileToken.value = ''
     },
+    'timeout-callback': () => {
+      turnstileToken.value = ''
+      resetTurnstile()
+    },
   })
+}
+
+function resetTurnstile() {
+  turnstileToken.value = ''
+  if (isUnmounted || !window.turnstile || turnstileWidgetId.value === null) return
+  try {
+    window.turnstile.reset(turnstileWidgetId.value)
+  } catch (error) {
+    console.warn('[turnstile] no se pudo reiniciar el widget', error)
+  }
 }
 
 function resetFeedback() {
@@ -172,10 +229,8 @@ async function handleSubmitOrder() {
       },
     })
   } finally {
-    if (window.turnstile && turnstileWidgetId.value !== null) {
-      window.turnstile.reset(turnstileWidgetId.value)
-      turnstileToken.value = ''
-    }
+    // Cada token de Turnstile es de un solo uso: tras cualquier intento se pide uno nuevo.
+    resetTurnstile()
   }
 }
 

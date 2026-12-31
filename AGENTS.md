@@ -24,7 +24,7 @@ pnpm test:admin    # Admin tests
 pnpm test:worker   # Worker tests (uses @cloudflare/vitest-pool-workers)
 
 # Worker utilities
-pnpm --filter worker hash-password      # Generate Argon2id hash
+pnpm --filter worker hash-password      # Generate PBKDF2-SHA256 hash (pepper + salt)
 pnpm --filter worker verify-password    # Verify password
 pnpm --filter worker migrate:image-variants
 pnpm --filter worker backup:d1          # Backup D1 to R2

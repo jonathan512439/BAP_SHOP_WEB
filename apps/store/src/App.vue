@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import CartDrawer from './components/CartDrawer.vue'
 import PromotionSpotlight from './components/PromotionSpotlight.vue'
@@ -10,6 +10,7 @@ import { useConnectivity } from './composables/useConnectivity'
 const cartStore = useCartStore()
 const brandingStore = useBrandingStore()
 const isCartOpen = ref(false)
+const isMenuOpen = ref(false)
 const route = useRoute()
 const { isOnline } = useConnectivity()
 
@@ -30,6 +31,46 @@ watch(
 onMounted(() => {
   brandingStore.loadBranding()
 })
+
+// Menu de navegacion: se cierra al cambiar de pagina (enlaces, "atras", productos),
+// al hacer clic fuera y con Esc desde cualquier parte de la pagina.
+const navRef = ref<HTMLElement | null>(null)
+const menuToggleRef = ref<HTMLButtonElement | null>(null)
+
+const closeMenu = (restoreFocus = false) => {
+  if (!isMenuOpen.value) return
+  isMenuOpen.value = false
+  if (restoreFocus) menuToggleRef.value?.focus()
+}
+
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (navRef.value && !navRef.value.contains(event.target as Node)) closeMenu()
+}
+
+const handleDocumentKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') closeMenu(true)
+}
+
+const removeMenuListeners = () => {
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  document.removeEventListener('keydown', handleDocumentKeydown)
+}
+
+watch(isMenuOpen, (open) => {
+  if (open) {
+    document.addEventListener('pointerdown', handleDocumentPointerDown)
+    document.addEventListener('keydown', handleDocumentKeydown)
+  } else {
+    removeMenuListeners()
+  }
+})
+
+watch(
+  () => route.fullPath,
+  () => closeMenu()
+)
+
+onBeforeUnmount(removeMenuListeners)
 
 const brandLogoSrc = computed(() => brandingStore.branding.brand_logo_url || '')
 const storeName = computed(() => brandingStore.branding.store_name || 'BAP Shop')
@@ -138,8 +179,8 @@ watch(
       </video>
       <div v-if="bannerVideoUrl" class="header-banner-video-overlay" aria-hidden="true" />
 
-      <nav class="nav-container" aria-label="Navegacion principal">
-        <RouterLink class="logo" to="/zapatillas">
+      <nav ref="navRef" class="nav-container" aria-label="Navegacion principal">
+        <RouterLink class="logo" to="/zapatillas" @click="isMenuOpen = false">
           <img v-if="brandLogoSrc" :src="brandLogoSrc" :alt="storeName" class="logo-image" />
           <div class="logo-copy">
             <strong>{{ storeName }}</strong>
@@ -147,17 +188,21 @@ watch(
           </div>
         </RouterLink>
 
-        <div class="nav-links">
-          <RouterLink to="/zapatillas" :class="{ active: route.name === 'sneakers' }"
-            >Zapatillas</RouterLink
+        <div class="nav-actions">
+          <button
+            ref="menuToggleRef"
+            type="button"
+            class="menu-toggle"
+            :aria-expanded="isMenuOpen"
+            aria-controls="store-navigation"
+            :aria-label="isMenuOpen ? 'Cerrar menu de navegacion' : 'Abrir menu de navegacion'"
+            @click="isMenuOpen = !isMenuOpen"
           >
-          <RouterLink to="/otros" :class="{ active: route.name === 'others' }">Otros</RouterLink>
-          <RouterLink to="/como-comprar" :class="{ active: route.name === 'how-to-buy' }"
-            >Como comprar</RouterLink
-          >
-          <RouterLink to="/preguntas-frecuentes" :class="{ active: route.name === 'faq' }"
-            >FAQ</RouterLink
-          >
+            <span class="menu-toggle-line" />
+            <span class="menu-toggle-line" />
+            <span class="menu-toggle-line" />
+          </button>
+
           <button
             type="button"
             class="cart-btn"
@@ -172,6 +217,39 @@ watch(
             <span>Carrito</span>
             <span v-if="cartStore.count > 0" class="cart-badge">{{ cartStore.count }}</span>
           </button>
+        </div>
+
+        <div
+          v-if="isMenuOpen"
+          id="store-navigation"
+          class="nav-menu"
+          aria-label="Opciones de navegacion"
+        >
+          <span class="nav-menu-label">Explora BAP Shop</span>
+          <RouterLink
+            to="/zapatillas"
+            :class="{ active: route.name === 'sneakers' }"
+            @click="isMenuOpen = false"
+          >
+            Zapatillas
+          </RouterLink>
+          <RouterLink to="/otros" :class="{ active: route.name === 'others' }" @click="isMenuOpen = false">
+            Otros
+          </RouterLink>
+          <RouterLink
+            to="/como-comprar"
+            :class="{ active: route.name === 'how-to-buy' }"
+            @click="isMenuOpen = false"
+          >
+            Como comprar
+          </RouterLink>
+          <RouterLink
+            to="/preguntas-frecuentes"
+            :class="{ active: route.name === 'faq' }"
+            @click="isMenuOpen = false"
+          >
+            FAQ
+          </RouterLink>
         </div>
       </nav>
     </header>
@@ -434,25 +512,84 @@ watch(
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
 }
 
-.nav-links {
+.nav-actions {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  flex-wrap: wrap;
 }
 
-.nav-links a {
+.menu-toggle {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 42px;
+  height: 42px;
+  padding: 0.65rem;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
+}
+
+.menu-toggle:hover,
+.menu-toggle:focus-visible {
+  border-color: var(--accent-primary);
+  background: rgba(34, 211, 238, 0.12);
+}
+
+.menu-toggle:active {
+  transform: scale(0.96);
+}
+
+.menu-toggle-line {
+  display: block;
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.nav-menu {
+  position: absolute;
+  top: calc(100% + 0.7rem);
+  right: 1.5rem;
+  z-index: 4;
+  display: grid;
+  min-width: 220px;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: rgba(9, 14, 25, 0.96);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.nav-menu-label {
+  padding: 0.35rem 0.75rem 0.55rem;
+  color: var(--text-tertiary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.nav-menu a {
   font-weight: 600;
   color: rgba(226, 232, 240, 0.92);
-  transition: all 0.2s ease;
+  transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast);
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
   border: 1px solid transparent;
-  padding: 0.42rem 0.78rem;
-  border-radius: var(--radius-full);
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
 }
 
-.nav-links a.active,
-.nav-links a:hover {
+.nav-menu a.active,
+.nav-menu a:hover {
   color: #fff;
   background: rgba(34, 211, 238, 0.14);
   border-color: rgba(125, 211, 252, 0.42);
@@ -638,8 +775,16 @@ watch(
 
 @media (max-width: 720px) {
   .nav-container {
-    align-items: flex-start;
-    flex-direction: column;
+    padding: 0.75rem 1rem;
+  }
+
+  .logo-copy span {
+    display: none;
+  }
+
+  .nav-menu {
+    right: 1rem;
+    left: 1rem;
   }
 
   .header-banner {

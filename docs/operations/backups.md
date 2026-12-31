@@ -28,10 +28,22 @@ Notas importantes:
 
 ## Donde se guardan
 
-Los backups se guardan en R2:
+Los backups se guardan en un bucket R2 **privado y separado** del de imagenes
+(binding `BACKUPS`): `bap-shop-backups` en produccion y `bap-shop-backups-staging` en staging.
 
 ```text
 backups/d1/YYYY-MM-DDTHH-MM-SS-sssZ.json
+```
+
+> Contienen nombres y telefonos de clientes. Nunca deben guardarse en `bap-shop-images`
+> ni en ningun bucket con acceso publico (r2.dev o dominio personalizado).
+> Si el binding `BACKUPS` no existe, el cron no hace backup y registra `cron_d1_backup_skipped`.
+
+Creacion inicial (una sola vez):
+
+```bash
+pnpm --filter worker exec wrangler r2 bucket create bap-shop-backups
+pnpm --filter worker exec wrangler r2 bucket create bap-shop-backups-staging
 ```
 
 El bucket debe mantenerse privado. No se debe habilitar escritura publica ni exponer `backups/` desde rutas publicas.
@@ -66,13 +78,13 @@ worker/src/lib/backups.ts
 Desde la raiz del proyecto:
 
 ```powershell
-pnpm --filter worker backup:d1 -- --dry-run --env production --database bap-shop-db --bucket bap-shop-images
+pnpm --filter worker backup:d1 -- --dry-run --env production --database bap-shop-db --bucket bap-shop-backups
 ```
 
 Si el dry-run no muestra errores, ejecutar el backup real:
 
 ```powershell
-pnpm --filter worker backup:d1 -- --env production --database bap-shop-db --bucket bap-shop-images
+pnpm --filter worker backup:d1 -- --env production --database bap-shop-db --bucket bap-shop-backups
 ```
 
 El comando real sube el JSON a:
@@ -85,7 +97,7 @@ R2 / backups/d1/
 
 1. Entrar a Cloudflare Dashboard.
 2. Ir a `R2`.
-3. Abrir el bucket `bap-shop-images`.
+3. Abrir el bucket privado `bap-shop-backups`.
 4. Entrar a la carpeta `backups/d1/`.
 5. Confirmar que existe el archivo `.json` con fecha reciente.
 6. Confirmar que el bucket no tenga escritura publica.

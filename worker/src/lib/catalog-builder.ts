@@ -1,6 +1,7 @@
 import { nowISO } from '@bap-shop/shared'
 import type { CatalogCard, CatalogFilters, CatalogManifest, CatalogProductDetail } from '@bap-shop/shared'
 import { applyDiscount } from '@bap-shop/shared'
+import { acquireCatalogRebuildLock, releaseCatalogRebuildLock } from './catalog-lock'
 
 // ============================================================
 // Catalog Builder — Generación síncrona de snapshots en R2
@@ -50,6 +51,8 @@ const getImageVariantUrls = (r2PublicDomain: string, img: RawImage) => ({
   detail_url: getImageUrl(r2PublicDomain, img.detail_r2_key ?? img.r2_key),
   full_url: getImageUrl(r2PublicDomain, img.full_r2_key ?? img.r2_key),
 })
+
+const CATALOG_IMAGE_QUERY_CHUNK_SIZE = 90
 
 const isPromoActive = (product: RawProductForSnapshot, now: string): boolean => {
   if (!product.discount_pct || !product.promo_enabled || !product.promo_starts || !product.promo_ends) return false
@@ -198,6 +201,20 @@ export async function rebuildCatalogSnapshots(
   r2: R2Bucket,
   r2PublicDomain: string
 ): Promise<void> {
+  const lockToken = await acquireCatalogRebuildLock(db)
+
+  try {
+    await rebuildCatalogSnapshotsUnlocked(db, r2, r2PublicDomain)
+  } finally {
+    await releaseCatalogRebuildLock(db, lockToken)
+  }
+}
+
+async function rebuildCatalogSnapshotsUnlocked(
+  db: D1Database,
+  r2: R2Bucket,
+  r2PublicDomain: string
+): Promise<void> {
   const now = nowISO()
 
   // 1. Obtener todos los productos visibles en tienda con JOIN de modelo/marca y promo
@@ -240,17 +257,22 @@ export async function rebuildCatalogSnapshots(
   let allImages: RawImage[] = []
 
   if (productIds.length > 0) {
-    const placeholders = productIds.map(() => '?').join(', ')
-    const imagesResult = await db
-      .prepare(
-        `SELECT product_id, r2_key, thumb_r2_key, card_r2_key, detail_r2_key, full_r2_key, is_primary, sort_order
-         FROM product_images
-         WHERE product_id IN (${placeholders})
-         ORDER BY sort_order ASC`
-      )
-      .bind(...productIds)
-      .all<RawImage>()
-    allImages = imagesResult.results
+    // D1 limita el numero de variables por sentencia. Mantener los bloques
+    // por debajo del limite evita que el catalogo falle al superar 100 items.
+    for (let index = 0; index < productIds.length; index += CATALOG_IMAGE_QUERY_CHUNK_SIZE) {
+      const productIdChunk = productIds.slice(index, index + CATALOG_IMAGE_QUERY_CHUNK_SIZE)
+      const placeholders = productIdChunk.map(() => '?').join(', ')
+      const imagesResult = await db
+        .prepare(
+          `SELECT product_id, r2_key, thumb_r2_key, card_r2_key, detail_r2_key, full_r2_key, is_primary, sort_order
+           FROM product_images
+           WHERE product_id IN (${placeholders})
+           ORDER BY sort_order ASC`
+        )
+        .bind(...productIdChunk)
+        .all<RawImage>()
+      allImages.push(...imagesResult.results)
+    }
   }
 
   // Mapa de imágenes por producto
@@ -343,58 +365,64 @@ export async function refreshProductPromotionSnapshots(
   r2PublicDomain: string,
   productId: string
 ): Promise<void> {
-  const [indexObject, manifestObject] = await Promise.all([
-    r2.get('public/catalog/index.json'),
-    r2.get('public/manifest.json'),
-  ])
+  const lockToken = await acquireCatalogRebuildLock(db)
 
-  if (!indexObject || !manifestObject) {
-    await rebuildCatalogSnapshots(db, r2, r2PublicDomain)
-    return
+  try {
+    const [indexObject, manifestObject] = await Promise.all([
+      r2.get('public/catalog/index.json'),
+      r2.get('public/manifest.json'),
+    ])
+
+    if (!indexObject || !manifestObject) {
+      await rebuildCatalogSnapshotsUnlocked(db, r2, r2PublicDomain)
+      return
+    }
+
+    const now = nowISO()
+    const [catalogCards, manifest, product, images] = await Promise.all([
+      indexObject.json<CatalogCard[]>(),
+      manifestObject.json<CatalogManifest>(),
+      getVisibleProductForSnapshot(db, productId),
+      getProductImagesForSnapshot(db, productId),
+    ])
+
+    const existingCardIndex = catalogCards.findIndex((card) => card.id === productId)
+    const nextCards = catalogCards.slice()
+    let detailUpload: Promise<R2Object | null>
+
+    if (product) {
+      const nextCard = buildCatalogCard(product, images, r2PublicDomain, now)
+      const detail = buildCatalogProductDetail(product, images, r2PublicDomain, now)
+      if (existingCardIndex >= 0) nextCards[existingCardIndex] = nextCard
+      else nextCards.push(nextCard)
+      detailUpload = r2.put(`public/products/${productId}.json`, JSON.stringify(detail), {
+        httpMetadata: { contentType: 'application/json' },
+      })
+    } else {
+      if (existingCardIndex >= 0) nextCards.splice(existingCardIndex, 1)
+      detailUpload = r2.delete(`public/products/${productId}.json`).then(() => null)
+    }
+
+    const newVersion = await getNextCatalogVersion(db)
+    const nextManifest: CatalogManifest = {
+      ...manifest,
+      catalog_version: newVersion,
+      generated_at: now,
+      total_products: nextCards.length,
+    }
+
+    await Promise.all([
+      detailUpload,
+      r2.put('public/manifest.json', JSON.stringify(nextManifest), {
+        httpMetadata: { contentType: 'application/json' },
+      }),
+      r2.put('public/catalog/index.json', JSON.stringify(nextCards), {
+        httpMetadata: { contentType: 'application/json' },
+      }),
+      updateCatalogVersion(db, newVersion),
+    ])
+  } finally {
+    await releaseCatalogRebuildLock(db, lockToken)
   }
-
-  const now = nowISO()
-  const [catalogCards, manifest, product, images] = await Promise.all([
-    indexObject.json<CatalogCard[]>(),
-    manifestObject.json<CatalogManifest>(),
-    getVisibleProductForSnapshot(db, productId),
-    getProductImagesForSnapshot(db, productId),
-  ])
-
-  const existingCardIndex = catalogCards.findIndex((card) => card.id === productId)
-  const nextCards = catalogCards.slice()
-  let detailUpload: Promise<R2Object | null>
-
-  if (product) {
-    const nextCard = buildCatalogCard(product, images, r2PublicDomain, now)
-    const detail = buildCatalogProductDetail(product, images, r2PublicDomain, now)
-    if (existingCardIndex >= 0) nextCards[existingCardIndex] = nextCard
-    else nextCards.push(nextCard)
-    detailUpload = r2.put(`public/products/${productId}.json`, JSON.stringify(detail), {
-      httpMetadata: { contentType: 'application/json' },
-    })
-  } else {
-    if (existingCardIndex >= 0) nextCards.splice(existingCardIndex, 1)
-    detailUpload = r2.delete(`public/products/${productId}.json`).then(() => null)
-  }
-
-  const newVersion = await getNextCatalogVersion(db)
-  const nextManifest: CatalogManifest = {
-    ...manifest,
-    catalog_version: newVersion,
-    generated_at: now,
-    total_products: nextCards.length,
-  }
-
-  await Promise.all([
-    detailUpload,
-    r2.put('public/manifest.json', JSON.stringify(nextManifest), {
-      httpMetadata: { contentType: 'application/json' },
-    }),
-    r2.put('public/catalog/index.json', JSON.stringify(nextCards), {
-      httpMetadata: { contentType: 'application/json' },
-    }),
-    updateCatalogVersion(db, newVersion),
-  ])
 }
 

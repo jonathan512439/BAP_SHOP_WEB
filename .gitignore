@@ -39,3 +39,6 @@ coverage/
 # Temporary debug/scratch files
 *.tmp
 .tmp/
+
+# Salida de scripts de hash (nunca commitear)
+output_hash.txt

@@ -315,7 +315,7 @@ watch(
       class="mt-4"
       :empty="products.length === 0"
       empty-message="No hay productos que coincidan con el filtro actual."
-      :colspan="7"
+      :colspan="6"
     >
       <template #head>
         <thead>
@@ -331,13 +331,13 @@ watch(
       </template>
 
       <tr v-for="product in products" :key="product.id">
-        <td>
+        <td class="cell-media">
           <div v-if="product.primary_image" class="img-preview">
             <img :src="imageUrl(product.primary_image)" alt="" />
           </div>
           <div v-else class="img-preview empty">Sin img</div>
         </td>
-        <td>
+        <td class="cell-title">
           <div class="fw-500">{{ product.name }}</div>
           <div class="text-xs text-secondary">
             {{ product.type }} | {{ PHYSICAL_CONDITION_LABELS[product.physical_condition] || product.physical_condition }}
@@ -345,19 +345,19 @@ watch(
           </div>
           <div class="text-xs text-secondary product-id">{{ product.id }}</div>
         </td>
-        <td>
+        <td data-label="Marca / modelo">
           <div>{{ product.brand_name || 'N/A' }}</div>
           <div class="text-xs text-secondary">{{ product.model_name || 'N/A' }}</div>
         </td>
-        <td>
+        <td class="cell-status">
           <StatusBadge :status="product.status" kind="product" />
         </td>
-        <td>
+        <td data-label="Precio">
           <div class="fw-500">{{ formatPrice(product.price) }}</div>
           <div v-if="product.promo_pct" class="text-xs text-secondary">Promo {{ product.promo_pct }}%</div>
         </td>
-        
-        <td class="actions-cell">
+        <td class="cell-actions">
+          <div class="actions-cell">
           <button type="button" class="btn btn-secondary btn-sm action-edit" @click="router.push(`/products/${product.id}/edit`)">
             Editar
           </button>
@@ -372,6 +372,7 @@ watch(
           >
             {{ option.label }}
           </button>
+          </div>
         </td>
       </tr>
     </BaseTable>
@@ -411,6 +412,7 @@ watch(
 </template>
 
 <style scoped>
+
 .header-actions {
   display: flex;
   justify-content: space-between;
@@ -534,5 +536,27 @@ watch(
   background: rgba(220, 38, 38, 0.18);
   border: 1px solid rgba(248, 113, 113, 0.38);
   color: #fee2e2;
+}
+
+@media (max-width: 900px) {
+  .cell-media .img-preview {
+    width: 72px;
+    height: 72px;
+  }
+
+  .product-id {
+    display: none;
+  }
+
+  .search-input {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .filters-row > select,
+  .filters-row > .btn {
+    width: auto;
+    flex: 1 1 100px;
+  }
 }
 </style>

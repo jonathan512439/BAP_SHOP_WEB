@@ -1,3 +1,31 @@
+<script lang="ts">
+const TURNSTILE_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+
+// Estado de modulo: un solo script de Turnstile aunque se vuelva varias veces al login.
+let turnstileScriptPromise: Promise<void> | null = null
+
+function loadTurnstileScript(): Promise<void> {
+  if (window.turnstile) return Promise.resolve()
+  if (turnstileScriptPromise) return turnstileScriptPromise
+
+  turnstileScriptPromise = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = TURNSTILE_SCRIPT_URL
+    script.async = true
+    script.defer = true
+    script.onload = () => resolve()
+    script.onerror = () => {
+      script.remove()
+      turnstileScriptPromise = null
+      reject(new Error('turnstile_script_load_failed'))
+    }
+    document.head.appendChild(script)
+  })
+
+  return turnstileScriptPromise
+}
+</script>
+
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
@@ -12,10 +40,13 @@ const username = ref('')
 const password = ref('')
 const isLoading = ref(false)
 const errorMsg = ref('')
-const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'
+// La sitekey de prueba solo se permite en desarrollo: en produccion siempre falla
+// contra el secreto real del Worker.
+const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY || (import.meta.env.DEV ? '1x00000000000000000000AA' : '')
 
 const turnstileToken = ref('')
-const turnstileWidgetId = ref<any>(null)
+const turnstileWidgetId = ref<string | number | null>(null)
+let isUnmounted = false
 const brandLogoSrc = computed(() => brandingStore.branding.brand_logo_url || '')
 const adminBannerTitle = computed(() => brandingStore.branding.admin_banner_title || 'BAP Shop Admin')
 const adminBannerText = computed(() => (
@@ -24,39 +55,84 @@ const adminBannerText = computed(() => (
 ))
 const storeName = computed(() => brandingStore.branding.store_name || 'BAP Shop')
 
-onMounted(() => {
+onMounted(async () => {
   brandingStore.loadBranding()
-  const script = document.createElement('script')
-  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-  script.async = true
-  script.defer = true
-  document.head.appendChild(script)
 
-  script.onload = () => {
-    // @ts-ignore
-    if (window.turnstile) {
-      // @ts-ignore
-      turnstileWidgetId.value = window.turnstile.render('#turnstile-admin', {
-        sitekey: turnstileSiteKey,
-        callback: (token: string) => {
-          turnstileToken.value = token
-          errorMsg.value = ''
-        },
-        'error-callback': () => {
-          errorMsg.value = 'No se pudo validar la seguridad. Revisa que el widget de Turnstile permita este dominio y recarga la pagina.'
-        },
-      })
+  if (!turnstileSiteKey) {
+    errorMsg.value = 'Falta configurar la sitekey de Turnstile (VITE_TURNSTILE_SITE_KEY) en el build del panel.'
+    return
+  }
+
+  try {
+    await loadTurnstileScript()
+  } catch {
+    if (!isUnmounted) {
+      errorMsg.value = 'No se pudo cargar la verificacion de seguridad. Desactiva bloqueadores para este sitio o prueba otra red y recarga.'
     }
+    return
+  }
+
+  if (!isUnmounted) {
+    mountTurnstile()
   }
 })
 
 onUnmounted(() => {
-  // @ts-ignore
+  isUnmounted = true
   if (window.turnstile && turnstileWidgetId.value !== null) {
-    // @ts-ignore
     window.turnstile.remove(turnstileWidgetId.value)
   }
+  turnstileWidgetId.value = null
 })
+
+function describeTurnstileError(errorCode: string) {
+  if (errorCode.startsWith('1102')) {
+    return 'El dominio del panel no esta autorizado en el widget de Turnstile (revisa los Hostnames del widget).'
+  }
+  if (errorCode.startsWith('1101') || errorCode.startsWith('1100')) {
+    return 'La sitekey de Turnstile del panel no es valida.'
+  }
+  if (errorCode.startsWith('2005')) {
+    return 'El navegador bloqueo la verificacion de seguridad. Desactiva extensiones de bloqueo y recarga.'
+  }
+  return 'No se pudo completar la verificacion de seguridad. Recarga la pagina e intenta de nuevo.'
+}
+
+function mountTurnstile() {
+  if (!window.turnstile || turnstileWidgetId.value !== null) return
+
+  turnstileWidgetId.value = window.turnstile.render('#turnstile-admin', {
+    sitekey: turnstileSiteKey,
+    language: 'es',
+    callback: (token: string) => {
+      turnstileToken.value = token
+      errorMsg.value = ''
+    },
+    'error-callback': (errorCode: string) => {
+      turnstileToken.value = ''
+      console.warn('[turnstile] error', errorCode)
+      errorMsg.value = `${describeTurnstileError(String(errorCode ?? ''))} (codigo ${errorCode})`
+      return false
+    },
+    // El token vence a los 5 minutos: sin esto se enviaba un token vencido y el login fallaba.
+    'expired-callback': () => {
+      turnstileToken.value = ''
+    },
+    'timeout-callback': () => {
+      resetTurnstile()
+    },
+  })
+}
+
+function resetTurnstile() {
+  turnstileToken.value = ''
+  if (isUnmounted || !window.turnstile || turnstileWidgetId.value === null) return
+  try {
+    window.turnstile.reset(turnstileWidgetId.value)
+  } catch (error) {
+    console.warn('[turnstile] no se pudo reiniciar el widget', error)
+  }
+}
 
 const handleLogin = async () => {
   if (!turnstileToken.value) {
@@ -72,12 +148,8 @@ const handleLogin = async () => {
     router.push('/')
   } catch (err: any) {
     errorMsg.value = err.message || 'Credenciales incorrectas'
-    // @ts-ignore
-    if (window.turnstile && turnstileWidgetId.value !== null) {
-      // @ts-ignore
-      window.turnstile.reset(turnstileWidgetId.value)
-      turnstileToken.value = ''
-    }
+    // Cada token es de un solo uso: tras un intento fallido se pide uno nuevo.
+    resetTurnstile()
   } finally {
     isLoading.value = false
   }
