@@ -8,6 +8,7 @@
     <div class="help-grid">
       <section class="admin-card">
         <h3>Estados del producto</h3>
+        <div class="table-container responsive-table">
         <table>
           <thead>
             <tr>
@@ -18,32 +19,33 @@
           </thead>
           <tbody>
             <tr>
-              <td>Borrador</td>
-              <td>No visible en tienda.</td>
-              <td>Completar datos e imagen principal antes de activar.</td>
+              <td class="cell-title">Borrador</td>
+              <td data-label="Descripcion">No visible en tienda.</td>
+              <td data-label="Siguiente paso">Completar datos e imagen principal antes de activar.</td>
             </tr>
             <tr>
-              <td>Activo</td>
-              <td>Visible en snapshots publicos.</td>
-              <td>Puede ocultarse, reservarse por pedido o venderse.</td>
+              <td class="cell-title">Activo</td>
+              <td data-label="Descripcion">Visible en snapshots publicos.</td>
+              <td data-label="Siguiente paso">Puede ocultarse, reservarse por pedido o venderse.</td>
             </tr>
             <tr>
-              <td>Oculto</td>
-              <td>No visible pero editable.</td>
-              <td>Puede reactivarse o marcarse como vendido.</td>
+              <td class="cell-title">Oculto</td>
+              <td data-label="Descripcion">No visible pero editable.</td>
+              <td data-label="Siguiente paso">Puede reactivarse o marcarse como vendido.</td>
             </tr>
             <tr>
-              <td>Reservado</td>
-              <td>Asociado a un pedido pendiente.</td>
-              <td>Confirmar venta o cancelar/liberar desde pedidos.</td>
+              <td class="cell-title">Reservado</td>
+              <td data-label="Descripcion">Asociado a un pedido pendiente.</td>
+              <td data-label="Siguiente paso">Confirmar venta o cancelar/liberar desde pedidos.</td>
             </tr>
             <tr>
-              <td>Vendido</td>
-              <td>Estado final.</td>
-              <td>Se conserva para historial y auditoria.</td>
+              <td class="cell-title">Vendido</td>
+              <td data-label="Descripcion">Estado final.</td>
+              <td data-label="Siguiente paso">Se conserva para historial y auditoria.</td>
             </tr>
           </tbody>
         </table>
+        </div>
       </section>
 
       <section class="admin-card">

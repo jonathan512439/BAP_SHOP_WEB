@@ -272,7 +272,7 @@ onMounted(() => {
         </template>
 
         <tr v-for="order in orders" :key="order.id">
-          <td>
+          <td class="cell-media">
             <div class="order-preview">
               <img
                 v-if="buildImageUrl(order.preview_image_r2_key)"
@@ -285,14 +285,14 @@ onMounted(() => {
               <div v-else class="order-preview-fallback">Sin imagen</div>
             </div>
           </td>
-          <td>
+          <td class="cell-title">
             <div class="customer-name">{{ order.customer_name }}</div>
             <div class="customer-phone">{{ order.customer_phone }}</div>
           </td>
-          <td class="text-sm text-secondary">{{ formatDate(order.created_at) }}</td>
-          <td><StatusBadge :status="order.status" kind="order" /></td>
-          <td class="order-total">{{ formatPrice(order.total) }}</td>
-          <td>
+          <td data-label="Fecha" class="text-sm text-secondary">{{ formatDate(order.created_at) }}</td>
+          <td class="cell-status"><StatusBadge :status="order.status" kind="order" /></td>
+          <td data-label="Total" class="order-total">{{ formatPrice(order.total) }}</td>
+          <td class="cell-actions">
             <button type="button" class="btn btn-secondary btn-sm" @click="openOrder(order.id)">Ver detalle</button>
           </td>
         </tr>
@@ -343,7 +343,7 @@ onMounted(() => {
 
           <div class="items-block">
             <h4>Items</h4>
-            <div class="table-container">
+            <div class="table-container responsive-table">
               <table>
                 <thead>
                   <tr>
@@ -355,10 +355,10 @@ onMounted(() => {
                 </thead>
                 <tbody>
                   <tr v-for="item in selectedOrder.items" :key="item.id">
-                    <td>{{ item.product_name }}</td>
-                    <td>{{ item.product_type }}</td>
-                    <td>{{ item.product_size || '-' }}</td>
-                    <td>{{ formatPrice(item.final_price) }}</td>
+                    <td class="cell-title">{{ item.product_name }}</td>
+                    <td data-label="Tipo">{{ item.product_type }}</td>
+                    <td data-label="Talla">{{ item.product_size || '-' }}</td>
+                    <td data-label="Precio final" class="order-total">{{ formatPrice(item.final_price) }}</td>
                   </tr>
                 </tbody>
               </table>

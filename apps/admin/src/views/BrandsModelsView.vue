@@ -403,7 +403,7 @@ watch(filteredModels, (modelList) => {
           </template>
 
           <tr v-for="brand in paginatedBrands" :key="brand.id">
-            <td>
+            <td class="cell-title">
               <div v-if="editingBrandId === brand.id" class="inline-edit">
                 <input v-model="brandEditName" class="form-input" />
                 <button type="button" class="btn btn-primary btn-sm" @click="saveBrandEdit(brand.id)">Guardar</button>
@@ -411,11 +411,11 @@ watch(filteredModels, (modelList) => {
               </div>
               <span v-else>{{ brand.name }}</span>
             </td>
-            <td class="text-secondary text-sm">{{ brand.model_count || 0 }} modelos / {{ brand.product_count || 0 }} productos</td>
-            <td>
+            <td data-label="Conteo" class="text-secondary text-sm">{{ brand.model_count || 0 }} modelos / {{ brand.product_count || 0 }} productos</td>
+            <td class="cell-status">
               <StatusBadge :status="brand.is_active ? 'active' : 'archived'" kind="generic" />
             </td>
-            <td>
+            <td class="cell-actions">
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
@@ -425,7 +425,8 @@ watch(filteredModels, (modelList) => {
                 {{ selectedBrandId === brand.id ? 'Seleccionada' : 'Ver modelos' }}
               </button>
             </td>
-            <td class="actions-cell">
+            <td class="cell-actions">
+              <div class="actions-cell">
               <button
                 v-if="editingBrandId !== brand.id"
                 type="button"
@@ -450,6 +451,7 @@ watch(filteredModels, (modelList) => {
               >
                 Restaurar
               </button>
+              </div>
             </td>
           </tr>
         </BaseTable>
@@ -524,7 +526,7 @@ watch(filteredModels, (modelList) => {
           </template>
 
           <tr v-for="model in paginatedModels" :key="model.id">
-            <td>
+            <td class="cell-title">
               <div v-if="editingModelId === model.id" class="inline-edit">
                 <input v-model="modelEditName" class="form-input" />
                 <button type="button" class="btn btn-primary btn-sm" @click="saveModelEdit(model.id)">Guardar</button>
@@ -532,11 +534,12 @@ watch(filteredModels, (modelList) => {
               </div>
               <span v-else>{{ model.name }}</span>
             </td>
-            <td class="text-secondary text-sm">{{ model.product_count || 0 }}</td>
-            <td>
+            <td data-label="Productos" class="text-secondary text-sm">{{ model.product_count || 0 }}</td>
+            <td class="cell-status">
               <StatusBadge :status="model.is_active ? 'active' : 'archived'" kind="generic" />
             </td>
-            <td class="actions-cell">
+            <td class="cell-actions">
+              <div class="actions-cell">
               <button
                 v-if="editingModelId !== model.id"
                 type="button"
@@ -561,6 +564,7 @@ watch(filteredModels, (modelList) => {
               >
                 Restaurar
               </button>
+              </div>
             </td>
           </tr>
           

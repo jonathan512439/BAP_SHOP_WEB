@@ -63,6 +63,7 @@ const config = computed(() => {
   justify-content: center;
   font-size: 0.75rem;
   font-weight: 600;
+  white-space: nowrap;
   padding: 0.25rem 0.6rem;
   border-radius: 999px;
   border: 1px solid currentColor;

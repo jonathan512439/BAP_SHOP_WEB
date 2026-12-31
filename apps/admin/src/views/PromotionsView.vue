@@ -412,38 +412,41 @@ watch(rows, () => {
       </template>
 
       <tr v-for="row in paginatedRows" :key="row.id">
-        <td class="product-cell">
+        <td class="cell-title">
+          <div class="product-cell">
           <img v-if="buildImageUrl(row.primary_image)" :src="buildImageUrl(row.primary_image)!" alt="" class="thumb" />
           <div>
             <div class="fw-600">{{ row.name }}</div>
-            <div class="text-secondary text-sm">{{ row.id }}</div>
+            <div class="text-secondary text-sm product-id">{{ row.id }}</div>
+          </div>
           </div>
         </td>
-        <td>{{ formatPrice(row.price) }}</td>
-        <td>
+        <td data-label="Precio base">{{ formatPrice(row.price) }}</td>
+        <td data-label="Promocion" :class="{ 'cell-empty': !row.promotion }">
           <span v-if="row.promotion" class="fw-600">{{ row.promotion.discount_pct }}%</span>
           <span v-else class="text-secondary">Sin promo</span>
         </td>
-        <td>
+        <td data-label="Precio final" :class="{ 'cell-empty': !row.promotion }">
           <span v-if="row.promotion" class="fw-600">
             {{ formatPrice(applyDiscount(row.price, row.promotion.discount_pct)) }}
           </span>
           <span v-else class="text-secondary">-</span>
         </td>
-        <td class="text-sm">
-          <template v-if="row.promotion">
+        <td data-label="Vigencia" :class="{ 'cell-empty': !row.promotion }" class="text-sm">
+          <div v-if="row.promotion">
             {{ formatDate(row.promotion.starts_at) }}<br />
             <span class="text-secondary">hasta {{ formatDate(row.promotion.ends_at) }}</span>
-          </template>
+          </div>
           <span v-else class="text-secondary">-</span>
         </td>
-        <td>
+        <td class="cell-status">
           <StatusBadge
             :status="getPromotionStatus(row.promotion)"
             kind="generic"
           />
         </td>
-        <td class="actions">
+        <td class="cell-actions">
+          <div class="actions">
           <button type="button" class="btn btn-primary btn-sm" @click="openEditor(row)">
             {{ row.promotion ? 'Editar' : 'Agregar' }}
           </button>
@@ -455,6 +458,7 @@ watch(rows, () => {
           >
             Desactivar
           </button>
+          </div>
         </td>
       </tr>
     </BaseTable>
@@ -736,8 +740,8 @@ watch(rows, () => {
     align-items: flex-start;
   }
 
-  .product-cell .text-secondary {
-    word-break: break-all;
+  .product-id {
+    display: none;
   }
 
   .form-grid {
