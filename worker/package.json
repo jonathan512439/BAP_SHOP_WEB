@@ -20,15 +20,15 @@
   },
   "dependencies": {
     "@bap-shop/shared": "workspace:*",
-    "@hono/zod-validator": "^0.3.0",
-    "hono": "^4.13.12",
-    "zod": "^3.25.76"
+    "@hono/zod-validator": "^0.9.1",
+    "hono": "^4.13.26",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.16.20",
-    "@cloudflare/workers-types": "^5.20261003.1",
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/workers-types": "^5.20261128.1",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.11",
-    "wrangler": "^4.147.0"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.169.0"
   }
 }
